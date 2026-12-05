@@ -1,0 +1,139 @@
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from rest_framework import serializers
+
+from .models import BusinessBuyer, SupplierProfile
+
+User = get_user_model()
+
+
+class SupplierProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SupplierProfile
+        fields = (
+            "id",
+            "legal_name",
+            "display_name",
+            "registration_number",
+            "tax_id",
+            "email",
+            "phone",
+            "website",
+            "address",
+            "city",
+            "country",
+            "currency",
+            "description",
+            "updated_at",
+        )
+        read_only_fields = ("id", "updated_at")
+
+    def validate_currency(self, value):
+        value = value.strip().upper()
+        if len(value) != 3 or not value.isalpha():
+            raise serializers.ValidationError("Enter a three-letter currency code.")
+        return value
+
+
+class BuyerFieldsMixin:
+    def validate_api_base_url(self, value):
+        if not value:
+            return value
+        host = urlsplit(value).hostname
+        is_local = host in {"localhost", "127.0.0.1"}
+        if urlsplit(value).scheme != "https" and not (settings.DEBUG and is_local):
+            raise serializers.ValidationError("Buyer integration URLs must use HTTPS.")
+        return value
+
+
+class BusinessBuyerRegistrationSerializer(BuyerFieldsMixin, serializers.ModelSerializer):
+    class Meta:
+        model = BusinessBuyer
+        fields = (
+            "company_name",
+            "registration_number",
+            "tax_id",
+            "contact_name",
+            "email",
+            "phone",
+            "website",
+            "api_base_url",
+            "address",
+            "city",
+            "country",
+        )
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        if BusinessBuyer.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("A buyer application with this email already exists.")
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("This email is already used by another account.")
+        return value
+
+
+class BusinessBuyerSerializer(BuyerFieldsMixin, serializers.ModelSerializer):
+    class Meta:
+        model = BusinessBuyer
+        fields = (
+            "id",
+            "company_name",
+            "registration_number",
+            "tax_id",
+            "contact_name",
+            "email",
+            "phone",
+            "website",
+            "api_base_url",
+            "address",
+            "city",
+            "country",
+            "notes",
+            "status",
+            "api_key_prefix",
+            "api_key_last_rotated_at",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "status",
+            "api_key_prefix",
+            "api_key_last_rotated_at",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        )
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        if self.instance and (
+            self.instance.user_id or self.instance.activation_token_hash
+        ) and value.casefold() != self.instance.email.casefold():
+            raise serializers.ValidationError(
+                "The email cannot be changed while a buyer login is active or awaiting activation."
+            )
+        buyers = BusinessBuyer.objects.filter(email__iexact=value)
+        if self.instance:
+            buyers = buyers.exclude(pk=self.instance.pk)
+        if buyers.exists():
+            raise serializers.ValidationError("A buyer application with this email already exists.")
+        users = User.objects.filter(email__iexact=value)
+        if self.instance and self.instance.user_id:
+            users = users.exclude(pk=self.instance.user_id)
+        if users.exists():
+            raise serializers.ValidationError("This email is already used by another account.")
+        return value
+
+
+class BuyerDecisionSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=(
+            BusinessBuyer.Status.APPROVED,
+            BusinessBuyer.Status.REJECTED,
+            BusinessBuyer.Status.SUSPENDED,
+        )
+    )

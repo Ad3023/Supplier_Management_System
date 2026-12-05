@@ -1,0 +1,124 @@
+# Environment files and local secrets
+.env
+.env.*
+!.env.example
+.pypirc
+.netrc
+.aws/credentials
+credentials.json
+credentials.*.json
+secrets.json
+secrets.*.json
+service-account*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.p7b
+*.p7c
+*.p8
+*.jks
+*.keystore
+
+# Python and Django generated files
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+pytestdebug.log
+test-results/
+junit.xml
+*.log
+staticfiles/
+backend/staticfiles/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+backend/.venv/
+backend/venv/
+frontend/.venv/
+frontend/venv/
+
+# Node.js, React, and Vite generated files
+node_modules/
+frontend/node_modules/
+dist/
+build/
+.vite/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*~
+*.tmp
+*.temp
+*.orig
+
+# Operating system files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local databases and database backups
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.dump
+*.dump.gz
+*.sql.gz
+*.backup
+*.backup.*
+*.bak
+# Frontend environment files
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Django local configuration
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+
+# Python build artifacts
+*.egg
+*.egg-info/
+.eggs/
+wheels/
+pip-wheel-metadata/
+
+# Temporary folders
+.cache/
+temp/
+tmp/
+
+# Database backup folders
+database_backups/
+db_backups/
+
+# Generated reports (review before ignoring)
+*.xlsx
