@@ -38,8 +38,11 @@ business metrics. Django database tables are maintained through migrations.
 
 The repository includes a Render Blueprint at `../render.yaml` and Vercel
 rewrites in `vercel.json`. The Vercel rewrites proxy `/api` and `/media` through
-the frontend's origin so Django session cookies work without cross-site cookies.
-If you rename the Render web service, update the API hostname in `vercel.json`.
+the frontend's origin so Django session cookies work without relying on browser
+third-party-cookie support. In Vercel, set `VITE_API_BASE_URL=/api` (or remove
+it to use the default) so API requests use these rewrites. The rewrites target
+`https://supplier-management-system-1-sw4a.onrender.com`; update that hostname
+if the Render API URL changes.
 
 1. Push the project to a private GitHub repository. The root `.gitignore`
    excludes local environment files; never commit `.env` files or credentials.
@@ -47,11 +50,15 @@ If you rename the Render web service, update the API hostname in `vercel.json`.
    PostgreSQL, and persistent-media resources before applying it. The Blueprint
    runs migrations before deploys and collects Django static files.
 3. Configure the Render service's `FRONTEND_BASE_URL`,
-   `CORS_ALLOWED_ORIGINS`, and `CSRF_TRUSTED_ORIGINS` with the exact deployed
-   Vercel origin (for example, `https://your-project.vercel.app`). Set the
-   email SMTP variables in Render's environment settings so verification and
-   password-reset messages can be sent. Add Chapa keys and callback URLs there
-   only if online payments are enabled. Do not put secret values in Git.
+   `CORS_ALLOWED_ORIGINS`, and `CSRF_TRUSTED_ORIGINS` with
+   `https://supplier-management-system-jade.vercel.app`. Set
+   `CSRF_COOKIE_SAMESITE=None`, `CSRF_COOKIE_SECURE=True`,
+   `SESSION_COOKIE_SAMESITE=None`, and `SESSION_COOKIE_SECURE=True` for direct
+   cross-origin requests. The Vercel proxy keeps browser requests same-origin,
+   which avoids third-party-cookie blocking. Set the email SMTP variables in
+   Render's environment settings so verification and password-reset messages
+   can be sent. Add Chapa keys and callback URLs there only if online payments
+   are enabled. Do not put secret values in Git.
 4. Import the same repository into Vercel and set the project root to
    `frontend`. Deploy after the Render service exists; if Render assigns a
    different hostname, update both rewrites in `vercel.json` to that hostname

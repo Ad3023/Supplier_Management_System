@@ -49,7 +49,32 @@ class AuthenticationApiTests(APITestCase):
         client = APIClient(enforce_csrf_checks=True)
         response = client.get("/api/auth/csrf/")
         self.assertEqual(response.status_code, 200)
-        return client, client.cookies["csrftoken"].value
+        return client, response.json()["csrfToken"]
+
+    def test_csrf_endpoint_returns_token_and_sets_secure_cross_origin_cookie(self):
+        client = APIClient(enforce_csrf_checks=True)
+        frontend_origin = "https://supplier-management-system-jade.vercel.app"
+        with override_settings(
+            CSRF_COOKIE_SAMESITE="None",
+            CSRF_COOKIE_SECURE=True,
+            CORS_ALLOWED_ORIGINS=[frontend_origin],
+            CORS_ALLOW_CREDENTIALS=True,
+        ):
+            response = client.get(
+                "/api/auth/csrf/",
+                HTTP_ORIGIN=frontend_origin,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["csrfToken"])
+        self.assertEqual(
+            response.headers["Access-Control-Allow-Origin"],
+            frontend_origin,
+        )
+        self.assertEqual(response.headers["Access-Control-Allow-Credentials"], "true")
+        csrf_cookie = response.cookies["csrftoken"]
+        self.assertEqual(csrf_cookie["samesite"], "None")
+        self.assertTrue(csrf_cookie["secure"])
 
     def test_main_admin_setup_is_idempotent_and_preserves_existing_account(self):
         user = self.create_supplier_user("initial-owner", SUPPLIER_ADMIN_ROLE)
@@ -384,16 +409,20 @@ class AuthenticationApiTests(APITestCase):
         user = self.create_supplier_user("staff-login")
         client, csrf_token = self.csrf_client()
 
-        login_response = client.post(
-            "/api/auth/login/",
-            {"email": user.email, "password": "S3cure-Supplier-Passphrase!"},
-            format="json",
-            HTTP_X_CSRFTOKEN=csrf_token,
-        )
+        with override_settings(
+            CSRF_TRUSTED_ORIGINS=["https://supplier-management-system-jade.vercel.app"]
+        ):
+            login_response = client.post(
+                "/api/auth/login/",
+                {"email": user.email, "password": "S3cure-Supplier-Passphrase!"},
+                format="json",
+                HTTP_X_CSRFTOKEN=csrf_token,
+                HTTP_ORIGIN="https://supplier-management-system-jade.vercel.app",
+            )
         self.assertEqual(login_response.status_code, 200)
         self.assertEqual(client.get("/api/auth/me/").status_code, 200)
 
-        new_csrf_token = client.cookies["csrftoken"].value
+        new_csrf_token = client.get("/api/auth/csrf/").json()["csrfToken"]
         logout_response = client.post(
             "/api/auth/logout/",
             {},

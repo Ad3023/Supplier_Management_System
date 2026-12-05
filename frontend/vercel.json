@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://supplier-management-api.onrender.com/api/:path*"
+      "destination": "https://supplier-management-system-1-sw4a.onrender.com/api/:path*"
     },
     {
       "source": "/media/:path*",
-      "destination": "https://supplier-management-api.onrender.com/media/:path*"
+      "destination": "https://supplier-management-system-1-sw4a.onrender.com/media/:path*"
     },
     {
       "source": "/:path*",

@@ -25,8 +25,15 @@ export function resolveProductImageUrl(imageUrl) {
 }
 
 async function mutateWithCsrf(method, path, payload) {
-  await apiClient.get('/auth/csrf/')
-  const response = await apiClient.request({ method, url: path, data: payload })
+  const csrfResponse = await apiClient.get('/auth/csrf/')
+  const response = await apiClient.request({
+    method,
+    url: path,
+    data: payload,
+    headers: {
+      'X-CSRFToken': csrfResponse.data.csrfToken,
+    },
+  })
   return response.data
 }
 

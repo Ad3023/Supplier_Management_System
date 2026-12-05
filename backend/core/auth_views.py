@@ -12,6 +12,7 @@ from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -52,7 +53,7 @@ logger = logging.getLogger(__name__)
 @ensure_csrf_cookie
 @require_GET
 def csrf_cookie(request):
-    return JsonResponse({"detail": "CSRF cookie set."})
+    return JsonResponse({"csrfToken": get_token(request)})
 
 
 @method_decorator(csrf_protect, name="dispatch")
