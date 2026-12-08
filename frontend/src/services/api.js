@@ -1,3 +1,4 @@
+
 import axios from 'axios'
 
 const apiClient = axios.create({
@@ -26,6 +27,7 @@ export function resolveProductImageUrl(imageUrl) {
 
 async function mutateWithCsrf(method, path, payload) {
   const csrfResponse = await apiClient.get('/auth/csrf/')
+
   const response = await apiClient.request({
     method,
     url: path,
@@ -34,6 +36,7 @@ async function mutateWithCsrf(method, path, payload) {
       'X-CSRFToken': csrfResponse.data.csrfToken,
     },
   })
+
   return response.data
 }
 
@@ -88,9 +91,8 @@ export async function getSupplierUsers(page = 1) {
   return response.data
 }
 
-export async function updateSupplierUserRole(userId, role) {
-  const response = await apiClient.post(`/auth/users/${userId}/role/`, { role })
-  return response.data
+export function updateSupplierUserRole(userId, role) {
+  return postWithCsrf(`/auth/users/${userId}/role/`, { role })
 }
 
 export async function getSupplierProfile() {
@@ -201,14 +203,12 @@ export async function getBusinessBuyers(params = {}) {
   return response.data
 }
 
-export async function reviewBusinessBuyer(buyerId, status) {
-  const response = await apiClient.post(`/business-buyers/${buyerId}/review/`, { status })
-  return response.data
+export function reviewBusinessBuyer(buyerId, status) {
+  return postWithCsrf(`/business-buyers/${buyerId}/review/`, { status })
 }
 
-export async function rotateBusinessBuyerKey(buyerId) {
-  const response = await apiClient.post(`/business-buyers/${buyerId}/rotate-api-key/`, {})
-  return response.data
+export function rotateBusinessBuyerKey(buyerId) {
+  return postWithCsrf(`/business-buyers/${buyerId}/rotate-api-key/`, {})
 }
 
 export async function registerBusinessBuyer(payload) {
