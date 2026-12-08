@@ -5,16 +5,30 @@ import { getApiErrorMessage, registerBusinessBuyer } from '../services/api.js'
 
 const initialValues = {
   company_name: '',
-  registration_number: '',
-  tax_id: '',
   contact_name: '',
   email: '',
   phone: '',
-  website: '',
-  api_base_url: '',
   address: '',
   city: '',
-  country: '',
+  country: 'Ethiopia',
+}
+
+function RequiredLabel({ children }) {
+  return (
+    <>
+      {children}
+      <span className="buyer-application-field-meta">Required</span>
+    </>
+  )
+}
+
+function OptionalLabel({ children }) {
+  return (
+    <>
+      {children}
+      <span className="buyer-application-field-meta">Optional</span>
+    </>
+  )
 }
 
 export default function BusinessBuyerApplicationPage() {
@@ -32,7 +46,10 @@ export default function BusinessBuyerApplicationPage() {
     setError('')
     setSubmitting(true)
     try {
-      await registerBusinessBuyer(values)
+      const application = Object.fromEntries(
+        Object.entries(values).map(([field, value]) => [field, value.trim()]),
+      )
+      await registerBusinessBuyer(application)
       setSubmitted(true)
     } catch (requestError) {
       setError(getApiErrorMessage(requestError))
@@ -49,6 +66,7 @@ export default function BusinessBuyerApplicationPage() {
         ? 'Your application is pending supplier review. If approved, you will receive an email with a secure link to activate your buyer login.'
         : 'Request a wholesale buyer account. Supplier approval is required before you can activate your login and access the buyer cart.'}
       footer={<>Supplier account? <Link to="/login">Supplier login</Link></>}
+      className="buyer-application-card"
     >
       {submitted ? (
         <div className="business-application-success">
@@ -59,23 +77,96 @@ export default function BusinessBuyerApplicationPage() {
           <Link className="secondary-button application-back-link" to="/">Return to catalog</Link>
         </div>
       ) : (
-        <form className="auth-form" onSubmit={handleSubmit}>
+        <form className="buyer-application-form" onSubmit={handleSubmit}>
           {error && <p className="form-message error" role="alert">{error}</p>}
-          <AuthField label="Company name" name="company_name" required value={values.company_name} onChange={updateField} />
-          <AuthField label="Contact person" name="contact_name" required value={values.contact_name} onChange={updateField} />
-          <AuthField label="Business email" name="email" type="email" required value={values.email} onChange={updateField} />
-          <AuthField label="Phone" name="phone" type="tel" value={values.phone} onChange={updateField} />
-          <AuthField label="Business registration number" name="registration_number" value={values.registration_number} onChange={updateField} />
-          <AuthField label="Tax identification number" name="tax_id" value={values.tax_id} onChange={updateField} />
-          <AuthField label="Company website" name="website" type="url" value={values.website} onChange={updateField} />
-          <AuthField label="Buyer API base URL (HTTPS)" name="api_base_url" type="url" value={values.api_base_url} onChange={updateField} />
-          <AuthField label="City" name="city" value={values.city} onChange={updateField} />
-          <AuthField label="Country" name="country" value={values.country} onChange={updateField} />
-          <label className="auth-field">
-            Business address
-            <textarea name="address" rows="3" value={values.address} onChange={updateField} />
-          </label>
-          <button className="primary-button" type="submit" disabled={submitting}>
+          <section className="buyer-application-section" aria-labelledby="buyer-company-heading">
+            <div className="buyer-application-section-heading">
+              <h2 id="buyer-company-heading">Company Information</h2>
+              <p>Tell us which business is applying for a wholesale account.</p>
+            </div>
+            <div className="buyer-application-fields buyer-application-company">
+              <AuthField
+                label={<RequiredLabel>Company Name</RequiredLabel>}
+                name="company_name"
+                autoComplete="organization"
+                required
+                value={values.company_name}
+                onChange={updateField}
+              />
+            </div>
+          </section>
+
+          <section className="buyer-application-section" aria-labelledby="buyer-contact-heading">
+            <div className="buyer-application-section-heading">
+              <h2 id="buyer-contact-heading">Contact Information</h2>
+              <p>Provide the person and details we can reach about this application.</p>
+            </div>
+            <div className="buyer-application-fields">
+              <AuthField
+                label={<RequiredLabel>Contact Person</RequiredLabel>}
+                name="contact_name"
+                autoComplete="name"
+                required
+                value={values.contact_name}
+                onChange={updateField}
+              />
+              <AuthField
+                label={<RequiredLabel>Business Email</RequiredLabel>}
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={values.email}
+                onChange={updateField}
+              />
+              <AuthField
+                label={<RequiredLabel>Phone Number</RequiredLabel>}
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                required
+                value={values.phone}
+                onChange={updateField}
+              />
+            </div>
+          </section>
+
+          <section className="buyer-application-section" aria-labelledby="buyer-location-heading">
+            <div className="buyer-application-section-heading">
+              <h2 id="buyer-location-heading">Business Location</h2>
+              <p>Let us know where your business is based.</p>
+            </div>
+            <div className="buyer-application-fields">
+              <AuthField
+                label={<RequiredLabel>City</RequiredLabel>}
+                name="city"
+                autoComplete="address-level2"
+                required
+                value={values.city}
+                onChange={updateField}
+              />
+              <AuthField
+                label={<RequiredLabel>Country</RequiredLabel>}
+                name="country"
+                autoComplete="country-name"
+                required
+                value={values.country}
+                onChange={updateField}
+              />
+              <label className="auth-field buyer-application-address">
+                <span><OptionalLabel>Business Address</OptionalLabel></span>
+                <textarea
+                  name="address"
+                  rows="3"
+                  autoComplete="street-address"
+                  value={values.address}
+                  onChange={updateField}
+                />
+              </label>
+            </div>
+          </section>
+
+          <button className="primary-button buyer-application-submit" type="submit" disabled={submitting}>
             {submitting ? 'Submitting…' : 'Submit buyer application'}
           </button>
         </form>
