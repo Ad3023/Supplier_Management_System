@@ -3,7 +3,7 @@ import axios from 'axios'
 
 const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
-  timeout: 10000,
+  timeout: 60000,
   withCredentials: true,
   withXSRFToken: true,
   xsrfCookieName: 'csrftoken',
@@ -79,7 +79,7 @@ export async function logoutSupplier() {
 }
 
 export function requestPasswordReset(email) {
-  return postWithCsrf('/auth/password-reset/', { email })
+  return postWithCsrf('/auth/password-reset/', email)
 }
 
 export function confirmPasswordReset(payload) {
@@ -211,7 +211,7 @@ export function rotateBusinessBuyerKey(buyerId) {
   return postWithCsrf(`/business-buyers/${buyerId}/rotate-api-key/`, {})
 }
 
-export async function registerBusinessBuyer(payload) {
+export function registerBusinessBuyer(payload) {
   return postWithCsrf('/business-buyers/register/', payload)
 }
 
