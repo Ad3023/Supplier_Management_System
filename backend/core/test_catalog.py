@@ -3,6 +3,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+from unittest.mock import patch
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -375,6 +376,40 @@ class CatalogApiTests(APITestCase):
 
         invalid = self.client.get("/api/store/products/?category=invalid")
         self.assertEqual(invalid.status_code, 400)
+
+    def test_public_catalog_returns_absolute_configured_image_urls_for_all_eight_products(self):
+        category = self.create_category()
+        products = [
+            self.create_product(
+                category,
+                name=f"Published product {index}",
+                sku=f"PUBLISHED-{index}",
+                image=f"media/products/product-{index}.jpg",
+                is_published=True,
+            )
+            for index in range(8)
+        ]
+        cloudinary_url = "https://res.cloudinary.com/example/image/upload"
+
+        with patch(
+            "core.catalog_serializers.ProductImageStorage.url",
+            side_effect=lambda image_name: f"{cloudinary_url}/{image_name}",
+        ):
+            response = self.client.get("/api/store/products/?page_size=100")
+            detail = self.client.get(f"/api/store/products/{products[0].pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 8)
+        self.assertTrue(
+            all(
+                product["image"].startswith(f"{cloudinary_url}/")
+                for product in response.data["results"]
+            )
+        )
+        self.assertEqual(
+            detail.data["image"],
+            f"{cloudinary_url}/{products[0].image.name}",
+        )
 
     def test_empty_product_catalog_includes_active_default_categories(self):
         products = self.admin_client.get("/api/products/")

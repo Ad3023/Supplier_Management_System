@@ -28,6 +28,7 @@ def env_list(name, default):
 
 
 DEBUG = env_bool("DJANGO_DEBUG", True)
+CLOUDINARY_URL = os.getenv("CLOUDINARY_URL", "").strip()
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG:
@@ -64,6 +65,7 @@ CHAPA_RETURN_URL = os.getenv(
     f"{FRONTEND_BASE_URL}/buyer/orders",
 ).strip()
 CHAPA_TIMEOUT = int(os.getenv("CHAPA_TIMEOUT", "10"))
+PASSWORD_RESET_TIMEOUT = int(os.getenv("PASSWORD_RESET_TIMEOUT", "3600"))
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -74,6 +76,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "corsheaders",
     "rest_framework",
+    "cloudinary_storage",
+    "cloudinary",
     "core.apps.CoreConfig",
 ]
 
@@ -145,6 +149,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+if not DEBUG and not CLOUDINARY_URL:
+    raise ImproperlyConfigured("CLOUDINARY_URL must be set when DEBUG is disabled.")
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -184,4 +190,8 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
+    "DEFAULT_THROTTLE_RATES": {
+        "password_reset_request": "5/hour",
+        "password_reset_confirm": "10/hour",
+    },
 }

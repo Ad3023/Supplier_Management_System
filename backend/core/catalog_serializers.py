@@ -4,8 +4,23 @@ from django.db import transaction
 from rest_framework import serializers
 
 from .models import Category, Inventory, Product
+from .storage import ProductImageStorage
 
 MAX_PRODUCT_IMAGE_SIZE = 5 * 1024 * 1024
+
+
+class PublicProductImageField(serializers.ImageField):
+    def to_representation(self, value):
+        if not value or not value.name:
+            return None
+
+        image_name = value.name
+        if image_name.startswith(("http://", "https://")):
+            return image_name
+
+        image_url = ProductImageStorage().url(image_name)
+        request = self.context.get("request")
+        return request.build_absolute_uri(image_url) if request else image_url
 
 
 class ProductImageField(serializers.ImageField):
@@ -58,6 +73,7 @@ class PublicCategorySerializer(serializers.ModelSerializer):
 class PublicProductSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     is_available = serializers.SerializerMethodField()
+    image = PublicProductImageField(read_only=True)
 
     class Meta:
         model = Product

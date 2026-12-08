@@ -7,3 +7,4 @@ python-dotenv>=1.0,<2
 Pillow>=11,<14
 openpyxl>=3.1,<4
 whitenoise>=6.9,<7
+django-cloudinary-storage>=0.3,<0.4

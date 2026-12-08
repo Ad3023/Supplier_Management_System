@@ -5,6 +5,8 @@ from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 
+from core.storage import ProductImageStorage
+
 
 class SupplierProfile(models.Model):
     profile_key = models.CharField(max_length=16, unique=True, default="primary", editable=False)
@@ -214,7 +216,13 @@ class Product(models.Model):
     description = models.TextField(blank=True)
     wholesale_price = models.DecimalField(max_digits=12, decimal_places=2)
     minimum_order_quantity = models.PositiveIntegerField(default=1)
-    image = models.ImageField(upload_to="products/", blank=True, null=True)
+    image = models.ImageField(
+        upload_to="products/",
+        storage=ProductImageStorage(),
+        max_length=500,
+        blank=True,
+        null=True,
+    )
     status = models.CharField(
         max_length=12,
         choices=Status.choices,
