@@ -7,6 +7,7 @@ from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import Group
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.core.cache import cache
 from django.core.management import call_command, CommandError
 from django.db import IntegrityError, transaction
 from django.test import override_settings
@@ -29,6 +30,10 @@ User = get_user_model()
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class AuthenticationApiTests(APITestCase):
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+
     def create_supplier_user(self, username, role=SUPPLIER_STAFF_ROLE, verified=True):
         user = User.objects.create_user(
             username=username,
@@ -44,6 +49,20 @@ class AuthenticationApiTests(APITestCase):
                 verified_at=timezone.now(),
             )
         return user
+
+    def test_login_rejects_incorrect_password_and_unknown_email(self):
+        user = self.create_supplier_user("failed-login")
+        for credentials in (
+            {"email": user.email, "password": "incorrect-password"},
+            {"email": "missing-user@example.test", "password": "any-password"},
+        ):
+            response = self.client.post(
+                "/api/auth/login/",
+                credentials,
+                format="json",
+            )
+            self.assertIn(response.status_code, (401, 403))
+            self.assertEqual(response.data["detail"], "Invalid email or password.")
 
     def csrf_client(self):
         client = APIClient(enforce_csrf_checks=True)
@@ -453,6 +472,7 @@ class AuthenticationApiTests(APITestCase):
 
         self.assertIn(login_response.status_code, (401, 403))
         self.assertEqual(request_response.status_code, 202)
+        self.assertNotIn("token", request_response.data)
         self.assertEqual(len(mail.outbox), 1)
 
     def test_verification_code_rejects_invalid_expired_and_locked_attempts(self):
@@ -548,7 +568,10 @@ class AuthenticationApiTests(APITestCase):
         admin.refresh_from_db()
         self.assertTrue(admin.groups.filter(name=SUPPLIER_ADMIN_ROLE).exists())
 
-    @override_settings(FRONTEND_BASE_URL="http://localhost:5173")
+    @override_settings(
+        FRONTEND_BASE_URL="http://localhost:5173",
+        DEFAULT_FROM_EMAIL="no-reply@example.test",
+    )
     def test_password_reset_request_and_confirmation(self):
         user = self.create_supplier_user("reset-user")
         request_response = self.client.post(
@@ -559,10 +582,13 @@ class AuthenticationApiTests(APITestCase):
 
         self.assertEqual(request_response.status_code, 202)
         self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].from_email, "no-reply@example.test")
+        self.assertEqual(mail.outbox[0].to, [user.email])
         reset_url = next(
-            line for line in mail.outbox[0].body.splitlines() if "/reset-password?" in line
+            line for line in mail.outbox[0].body.splitlines() if "/reset-password#" in line
         )
-        query = parse_qs(urlparse(reset_url).query)
+        query = parse_qs(urlparse(reset_url).fragment)
+        self.assertEqual(urlparse(reset_url).query, "")
         confirm_response = self.client.post(
             "/api/auth/password-reset/confirm/",
             {
@@ -574,6 +600,19 @@ class AuthenticationApiTests(APITestCase):
         )
 
         self.assertEqual(confirm_response.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("N3w-Secure-Password-For-Supplier!"))
+
+        reused_response = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {
+                "uid": query["uid"][0],
+                "token": query["token"][0],
+                "new_password": "Another-Secure-Password-For-Supplier!",
+            },
+            format="json",
+        )
+        self.assertEqual(reused_response.status_code, 400)
         user.refresh_from_db()
         self.assertTrue(user.check_password("N3w-Secure-Password-For-Supplier!"))
 
@@ -600,6 +639,95 @@ class AuthenticationApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 202)
         self.assertEqual(len(mail.outbox), 0)
+
+    def test_password_reset_rejects_invalid_token(self):
+        user = self.create_supplier_user("invalid-reset-token")
+        response = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {
+                "uid": urlsafe_base64_encode(force_bytes(user.pk)),
+                "token": "invalid-token",
+                "new_password": "N3w-Secure-Password-For-Supplier!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        user.refresh_from_db()
+        self.assertFalse(user.check_password("N3w-Secure-Password-For-Supplier!"))
+
+    def test_password_reset_rejects_expired_token(self):
+        user = self.create_supplier_user("expired-reset-token")
+        with override_settings(PASSWORD_RESET_TIMEOUT=-1):
+            token = default_token_generator.make_token(user)
+            response = self.client.post(
+                "/api/auth/password-reset/confirm/",
+                {
+                    "uid": urlsafe_base64_encode(force_bytes(user.pk)),
+                    "token": token,
+                    "new_password": "N3w-Secure-Password-For-Supplier!",
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_reset_requests_are_rate_limited(self):
+        responses = [
+            self.client.post(
+                "/api/auth/password-reset/",
+                {"email": "unknown@example.test"},
+                format="json",
+            )
+            for _ in range(6)
+        ]
+
+        self.assertEqual([response.status_code for response in responses[:5]], [202] * 5)
+        self.assertEqual(responses[5].status_code, 429)
+
+    def test_missing_production_email_configuration_returns_generic_error(self):
+        user = self.create_supplier_user("unconfigured-reset")
+        with override_settings(
+            DEBUG=False,
+            EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+            EMAIL_HOST="smtp.gmail.com",
+            EMAIL_HOST_USER="",
+            EMAIL_HOST_PASSWORD="",
+            DEFAULT_FROM_EMAIL="",
+        ):
+            with patch("core.auth_views.send_mail") as send_mail:
+                known_response = self.client.post(
+                    "/api/auth/password-reset/",
+                    {"email": user.email},
+                    format="json",
+                )
+                unknown_response = self.client.post(
+                    "/api/auth/password-reset/",
+                    {"email": "unknown@example.test"},
+                    format="json",
+                )
+
+        self.assertEqual(known_response.status_code, 503)
+        self.assertEqual(unknown_response.status_code, 503)
+        self.assertEqual(known_response.data, unknown_response.data)
+        send_mail.assert_not_called()
+
+    def test_password_reset_mail_failure_does_not_confirm_account_existence(self):
+        user = self.create_supplier_user("failed-reset-email")
+        with patch("core.auth_views.send_mail", side_effect=OSError("SMTP unavailable")):
+            response = self.client.post(
+                "/api/auth/password-reset/",
+                {"email": user.email},
+                format="json",
+            )
+        unknown_response = self.client.post(
+            "/api/auth/password-reset/",
+            {"email": "unknown@example.test"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.data, unknown_response.data)
 
     def test_password_reset_confirmation_rejects_unverified_account(self):
         user = self.create_supplier_user("unverified-reset-confirm", verified=False)

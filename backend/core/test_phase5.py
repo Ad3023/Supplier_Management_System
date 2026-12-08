@@ -107,15 +107,121 @@ class Phase5ApiTests(APITestCase):
                 "company_name": "Independent Buyer PLC",
                 "contact_name": "Buyer Contact",
                 "email": "buyer@example.test",
-                "api_base_url": "https://buyer.example.test/api",
+                "phone": "+251911000000",
+                "city": "Addis Ababa",
+                "country": "Ethiopia",
+                "address": "",
             },
             format="json",
         )
 
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 201, response.data)
         buyer = BusinessBuyer.objects.get(pk=response.data["buyer"]["id"])
         self.assertEqual(buyer.status, BusinessBuyer.Status.PENDING)
         self.assertEqual(buyer.api_key_hash, "")
+        self.assertEqual(buyer.phone, "+251911000000")
+        self.assertEqual(buyer.city, "Addis Ababa")
+        self.assertEqual(buyer.country, "Ethiopia")
+        self.assertEqual(buyer.address, "")
+        self.assertEqual(buyer.registration_number, "")
+        self.assertEqual(buyer.tax_id, "")
+        self.assertEqual(buyer.website, "")
+        self.assertEqual(buyer.api_base_url, "")
+
+        visible_to_admin = self.admin_client.get("/api/business-buyers/")
+        self.assertEqual(visible_to_admin.status_code, 200)
+        self.assertIn(buyer.pk, [row["id"] for row in visible_to_admin.data["results"]])
+
+        approved = self.admin_client.post(
+            f"/api/business-buyers/{buyer.pk}/review/",
+            {"status": BusinessBuyer.Status.APPROVED},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200, approved.data)
+        buyer.refresh_from_db()
+        self.assertEqual(buyer.status, BusinessBuyer.Status.APPROVED)
+        self.assertTrue(buyer.activation_token_hash)
+
+    def test_public_buyer_registration_requires_all_six_application_fields(self):
+        required_fields = (
+            "company_name",
+            "contact_name",
+            "email",
+            "phone",
+            "city",
+            "country",
+        )
+        payload = {
+            "company_name": "Required Fields Buyer PLC",
+            "contact_name": "Buyer Contact",
+            "email": "required-fields@example.test",
+            "phone": "+251911000000",
+            "city": "Addis Ababa",
+            "country": "Ethiopia",
+            "address": "",
+        }
+
+        for field in required_fields:
+            with self.subTest(field=field):
+                response = self.client.post(
+                    "/api/business-buyers/register/",
+                    {key: value for key, value in payload.items() if key != field},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn(field, response.data)
+
+        self.assertFalse(
+            BusinessBuyer.objects.filter(email="required-fields@example.test").exists()
+        )
+
+    def test_public_buyer_registration_rejects_duplicate_email_case_insensitively(self):
+        payload = {
+            "company_name": "Unique Buyer PLC",
+            "contact_name": "Buyer Contact",
+            "email": "duplicate-buyer@example.test",
+            "phone": "+251911000000",
+            "city": "Addis Ababa",
+            "country": "Ethiopia",
+            "address": "",
+        }
+        created = self.client.post(
+            "/api/business-buyers/register/",
+            payload,
+            format="json",
+        )
+        duplicate = self.client.post(
+            "/api/business-buyers/register/",
+            {**payload, "email": payload["email"].upper()},
+            format="json",
+        )
+
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn("email", duplicate.data)
+        self.assertEqual(BusinessBuyer.objects.filter(email__iexact=payload["email"]).count(), 1)
+
+    def test_existing_buyer_application_details_remain_available_to_admins(self):
+        buyer = BusinessBuyer.objects.create(
+            company_name="Established Buyer PLC",
+            registration_number="REG-12345",
+            tax_id="TIN-67890",
+            contact_name="Procurement Contact",
+            email="established-buyer@example.test",
+            website="https://buyer.example.test",
+            api_base_url="https://buyer.example.test/api",
+        )
+
+        detail = self.admin_client.get(f"/api/business-buyers/{buyer.pk}/")
+
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data["registration_number"], "REG-12345")
+        self.assertEqual(detail.data["tax_id"], "TIN-67890")
+        self.assertEqual(detail.data["website"], "https://buyer.example.test")
+        self.assertEqual(detail.data["api_base_url"], "https://buyer.example.test/api")
+        buyer.refresh_from_db()
+        self.assertEqual(buyer.registration_number, "REG-12345")
+        self.assertEqual(buyer.tax_id, "TIN-67890")
 
     def test_buyer_registration_requires_csrf(self):
         client = APIClient(enforce_csrf_checks=True)

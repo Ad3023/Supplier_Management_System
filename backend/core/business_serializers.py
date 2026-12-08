@@ -48,21 +48,21 @@ class BuyerFieldsMixin:
         return value
 
 
-class BusinessBuyerRegistrationSerializer(BuyerFieldsMixin, serializers.ModelSerializer):
+class BusinessBuyerRegistrationSerializer(serializers.ModelSerializer):
+    phone = serializers.CharField(required=True, allow_blank=False, max_length=40)
+    city = serializers.CharField(required=True, allow_blank=False, max_length=100)
+    country = serializers.CharField(required=True, allow_blank=False, max_length=100)
+
     class Meta:
         model = BusinessBuyer
         fields = (
             "company_name",
-            "registration_number",
-            "tax_id",
             "contact_name",
             "email",
             "phone",
-            "website",
-            "api_base_url",
-            "address",
             "city",
             "country",
+            "address",
         )
 
     def validate_email(self, value):

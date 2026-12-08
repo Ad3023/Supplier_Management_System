@@ -24,6 +24,7 @@ from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .email_verification import (
@@ -287,10 +288,31 @@ class EmailVerificationConfirmView(APIView):
 class PasswordResetRequestView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset_request"
 
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+
+        if (
+            not settings.DEBUG
+            and settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+            and not all(
+                (
+                    settings.EMAIL_HOST,
+                    settings.EMAIL_HOST_USER,
+                    settings.EMAIL_HOST_PASSWORD,
+                    settings.DEFAULT_FROM_EMAIL,
+                )
+            )
+        ):
+            logger.error("Password reset email delivery is not configured.")
+            return Response(
+                {"detail": "Password reset is temporarily unavailable."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
         email = serializer.validated_data["email"].strip()
         users = User.objects.filter(
             email__iexact=email,
@@ -303,8 +325,8 @@ class PasswordResetRequestView(APIView):
         for user in users:
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)
-            query = urlencode({"uid": uid, "token": token})
-            reset_url = f"{settings.FRONTEND_BASE_URL}/reset-password?{query}"
+            fragment = urlencode({"uid": uid, "token": token})
+            reset_url = f"{settings.FRONTEND_BASE_URL}/reset-password#{fragment}"
             try:
                 sent_count = send_mail(
                     "Reset your Supplier Management password",
@@ -317,19 +339,19 @@ class PasswordResetRequestView(APIView):
                     raise EmailDeliveryError(
                         "The password reset email was not accepted by the email backend."
                     )
-            except (EmailDeliveryError, OSError, smtplib.SMTPException):
-                logger.exception("Could not send supplier password reset email.")
-                return Response(
-                    {
-                        "detail": (
-                            "We could not send password reset instructions. Please try again later."
-                        )
-                    },
-                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            except (EmailDeliveryError, OSError, smtplib.SMTPException) as error:
+                logger.warning(
+                    "Password reset email delivery failed (error type: %s).",
+                    type(error).__name__,
                 )
 
         return Response(
-            {"detail": "If an account exists for that email, reset instructions have been sent."},
+            {
+                "detail": (
+                    "If an eligible account exists, reset instructions may arrive by email. "
+                    "Check your spam folder; this response does not confirm delivery."
+                )
+            },
             status=status.HTTP_202_ACCEPTED,
         )
 
@@ -338,6 +360,8 @@ class PasswordResetRequestView(APIView):
 class PasswordResetConfirmView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset_confirm"
 
     def post(self, request):
         serializer = PasswordResetConfirmSerializer(data=request.data)
