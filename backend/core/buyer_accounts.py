@@ -60,6 +60,8 @@ def send_buyer_activation_email(buyer, token):
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "SupplierManagementSystem/1.0",
         },
         method="POST",
     )
