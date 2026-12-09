@@ -1,7 +1,7 @@
-export function AuthLayout({ eyebrow, title, description, children, footer }) {
+export function AuthLayout({ eyebrow, title, description, children, footer, className = '' }) {
   return (
     <main className="auth-screen">
-      <section className="auth-card">
+      <section className={`auth-card ${className}`}>
         <a className="auth-brand" href="/" aria-label="Supplier Management home">
           <span className="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">

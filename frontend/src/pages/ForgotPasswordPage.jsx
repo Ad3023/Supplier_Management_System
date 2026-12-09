@@ -27,12 +27,13 @@ export default function ForgotPasswordPage() {
     <AuthLayout
       eyebrow="ACCOUNT RECOVERY"
       title="Reset your password"
-      description="Enter your account email and we’ll send password reset instructions."
+      description="Enter your account email to request password reset instructions."
       footer={<Link to="/login">Back to sign in</Link>}
     >
       {sent ? (
         <p className="form-message success" role="status">
-          If an account exists for that email, reset instructions have been sent.
+          If an eligible account exists, reset instructions may arrive by email.
+          Check your spam folder; this page cannot confirm delivery.
         </p>
       ) : (
         <form className="auth-form" onSubmit={handleSubmit}>

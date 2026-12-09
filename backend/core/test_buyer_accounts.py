@@ -1,13 +1,11 @@
+
 from urllib.parse import parse_qs, urlsplit
-from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.core import mail
 from django.test import override_settings
 from rest_framework.test import APIClient, APITestCase
 
-from .email_verification import EmailDeliveryError
 from .models import (
     BusinessBuyer,
     BuyerCart,
@@ -48,11 +46,12 @@ class BuyerAccountApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(approved.status_code, 200, approved.data)
-        activation_url = next(
-            line for line in mail.outbox[-1].body.splitlines()
-            if "/buyer/activate?" in line
-        )
+
+        activation_url = approved.data.get("activation_url")
+        self.assertTrue(activation_url)
+
         query = parse_qs(urlsplit(activation_url).query)
+
         activation = self.client.post(
             "/api/buyer-auth/activate/",
             {
@@ -63,6 +62,7 @@ class BuyerAccountApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(activation.status_code, 201, activation.data)
+
         return query["token"][0]
 
     def buyer_client(self, buyer, password="Buyer-Secure-Passphrase-907!"):
@@ -75,7 +75,7 @@ class BuyerAccountApiTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return client
 
-    def test_supplier_approval_emails_one_time_activation_and_buyer_login(self):
+    def test_supplier_approval_one_time_activation_and_buyer_login(self):
         buyer = self.create_buyer("Approved Buyer")
         token = self.activate_buyer(buyer)
         buyer.refresh_from_db()
@@ -102,23 +102,24 @@ class BuyerAccountApiTests(APITestCase):
         )
         self.assertEqual(reused.status_code, 400)
 
-    def test_activation_email_failure_rolls_back_buyer_approval(self):
-        buyer = self.create_buyer("Mail Failure Buyer")
-        with patch(
-            "core.buyer_views.send_buyer_activation_email",
-            side_effect=EmailDeliveryError("email unavailable"),
-        ):
-            response = self.admin_client.post(
-                f"/api/business-buyers/{buyer.pk}/review/",
-                {"status": BusinessBuyer.Status.APPROVED},
-                format="json",
-            )
+    def test_buyer_approval_returns_activation_link_without_email(self):
+        buyer = self.create_buyer("Activation Link Buyer")
 
-        self.assertEqual(response.status_code, 503)
+        response = self.admin_client.post(
+            f"/api/business-buyers/{buyer.pk}/review/",
+            {"status": BusinessBuyer.Status.APPROVED},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data.get("activation_url"))
+
         buyer.refresh_from_db()
-        self.assertEqual(buyer.status, BusinessBuyer.Status.PENDING)
-        self.assertEqual(buyer.api_key_hash, "")
-        self.assertEqual(buyer.activation_token_hash, "")
+
+        self.assertEqual(buyer.status, BusinessBuyer.Status.APPROVED)
+        self.assertTrue(buyer.api_key_hash)
+        self.assertTrue(buyer.activation_token_hash)
+        self.assertIsNone(buyer.user_id)
 
     def test_existing_supplier_email_must_be_resolved_before_buyer_approval(self):
         buyer = self.create_buyer("Email Conflict Buyer")
@@ -143,6 +144,7 @@ class BuyerAccountApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(updated.status_code, 200, updated.data)
+
         approved = self.admin_client.post(
             f"/api/business-buyers/{buyer.pk}/review/",
             {"status": BusinessBuyer.Status.APPROVED},
@@ -218,6 +220,7 @@ class BuyerAccountApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(below_moq_update.status_code, 400)
+
         updated = client.patch(
             f"/api/buyer/cart/items/{item_id}/",
             {"quantity": 8},
@@ -243,6 +246,7 @@ class BuyerAccountApiTests(APITestCase):
         other_user.groups.add(buyer_group)
         other_buyer.user = other_user
         other_buyer.save(update_fields=["user", "updated_at"])
+
         other_cart = BuyerCart.objects.create(buyer=other_buyer)
         other_item = BuyerCartItem.objects.create(
             cart=other_cart,

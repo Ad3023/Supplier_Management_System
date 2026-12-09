@@ -9,8 +9,9 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState('')
   const [complete, setComplete] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const uid = searchParams.get('uid')
-  const token = searchParams.get('token')
+  const fragmentParams = new URLSearchParams(window.location.hash.slice(1))
+  const uid = searchParams.get('uid') || fragmentParams.get('uid')
+  const token = searchParams.get('token') || fragmentParams.get('token')
 
   async function handleSubmit(event) {
     event.preventDefault()

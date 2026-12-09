@@ -104,10 +104,40 @@ accounts but cannot assign the Main Supplier Admin role.
 The dashboard and user-management route require an authenticated session.
 Session-changing requests use Django CSRF protection.
 
-Password reset uses Django's configured email backend. The default development
-backend writes the reset link to the Django terminal; production deployments
-should configure a real email backend and set `FRONTEND_BASE_URL` to the deployed
-frontend origin.
+### Password reset email
+
+Password reset uses Django's time-limited, single-use token. The default
+`PASSWORD_RESET_TIMEOUT` is 3600 seconds. Requests are limited to 5 per hour
+per client IP, and token confirmations to 10 per hour. Only active, verified
+supplier accounts receive reset mail; responses do not disclose whether an
+address is registered. Reset links carry the token in the URL fragment so it is
+not sent to the frontend server in the page request.
+
+Set these variables in the Render service environment:
+
+```text
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_HOST_USER=<your Gmail address>
+EMAIL_HOST_PASSWORD=<Gmail App Password>
+EMAIL_USE_TLS=True
+EMAIL_USE_SSL=False
+EMAIL_TIMEOUT=15
+DEFAULT_FROM_EMAIL=<same verified Gmail address>
+FRONTEND_BASE_URL=https://supplier-management-system-jade.vercel.app
+PASSWORD_RESET_TIMEOUT=3600
+```
+
+For Gmail SMTP, enable 2-Step Verification and create an App Password in your
+Google account. Put it only in Render's secret environment variable field; do
+not commit it or use your regular Gmail password. Use port 587 with TLS, not
+implicit SSL. Render Free web services block outbound connections on ports 25,
+465, and 587, so Gmail SMTP will not work while the deployed service uses the
+Free plan. Upgrade the service to a plan that permits SMTP or use an email
+provider with an HTTPS API. An SMTP server accepting a message does not prove
+inbox delivery; check provider delivery/bounce logs and the recipient's Spam
+folder.
 
 ## Wholesale checkout payments
 

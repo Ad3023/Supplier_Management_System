@@ -1,3 +1,4 @@
+
 from django.urls import path
 
 from .auth_views import (
@@ -44,6 +45,10 @@ from .buyer_account_views import (
     BuyerLoginView,
     BuyerLogoutView,
 )
+from .notification_views import (
+    AdminNotificationListView,
+    AdminNotificationMarkReadView,
+)
 from .order_views import (
     BuyerOrderCancelView,
     BuyerOrderDetailView,
@@ -66,6 +71,7 @@ from .promotion_views import (
 from .user_views import SupplierUserListView, SupplierUserRoleView
 from .inventory_views import InventoryDetailView, InventoryListView
 from .views import HealthCheckView
+
 
 urlpatterns = [
     path("health/", HealthCheckView.as_view(), name="health"),
@@ -111,9 +117,21 @@ urlpatterns = [
         SupplierUserRoleView.as_view(),
         name="auth-user-role",
     ),
-    path("supplier-profile/", SupplierProfileView.as_view(), name="supplier-profile"),
-    path("store/categories/", PublicCategoryListView.as_view(), name="public-category-list"),
-    path("store/products/", PublicProductListView.as_view(), name="public-product-list"),
+    path(
+        "supplier-profile/",
+        SupplierProfileView.as_view(),
+        name="supplier-profile",
+    ),
+    path(
+        "store/categories/",
+        PublicCategoryListView.as_view(),
+        name="public-category-list",
+    ),
+    path(
+        "store/products/",
+        PublicProductListView.as_view(),
+        name="public-product-list",
+    ),
     path(
         "store/promotions/",
         PublicPromotionListView.as_view(),
@@ -155,12 +173,18 @@ urlpatterns = [
         InventoryDetailView.as_view(),
         name="inventory-detail",
     ),
+
+    # Business buyer management
     path(
         "business-buyers/register/",
         BuyerRegistrationView.as_view(),
         name="business-buyer-register",
     ),
-    path("business-buyers/", BusinessBuyerListView.as_view(), name="business-buyer-list"),
+    path(
+        "business-buyers/",
+        BusinessBuyerListView.as_view(),
+        name="business-buyer-list",
+    ),
     path(
         "business-buyers/<int:buyer_id>/",
         BusinessBuyerDetailView.as_view(),
@@ -176,12 +200,30 @@ urlpatterns = [
         BusinessBuyerRotateKeyView.as_view(),
         name="business-buyer-rotate-api-key",
     ),
+
+    # Admin notifications
+    path(
+        "admin-notifications/",
+        AdminNotificationListView.as_view(),
+        name="admin-notification-list",
+    ),
+    path(
+        "admin-notifications/<int:notification_id>/read/",
+        AdminNotificationMarkReadView.as_view(),
+        name="admin-notification-mark-read",
+    ),
+
+    # Buyer integration and authentication
     path(
         "buyer-integration/me/",
         BuyerIntegrationIdentityView.as_view(),
         name="buyer-integration-identity",
     ),
-    path("buyer-auth/activate/", BuyerAccountActivationView.as_view(), name="buyer-activate"),
+    path(
+        "buyer-auth/activate/",
+        BuyerAccountActivationView.as_view(),
+        name="buyer-activate",
+    ),
     path("buyer-auth/login/", BuyerLoginView.as_view(), name="buyer-login"),
     path("buyer-auth/logout/", BuyerLogoutView.as_view(), name="buyer-logout"),
     path("buyer-auth/me/", BuyerCurrentUserView.as_view(), name="buyer-current-user"),
@@ -191,6 +233,8 @@ urlpatterns = [
         BuyerCartItemDetailView.as_view(),
         name="buyer-cart-item-detail",
     ),
+
+    # Orders
     path("orders/", SupplierOrderListView.as_view(), name="supplier-order-list"),
     path(
         "orders/<uuid:order_number>/",
@@ -218,6 +262,16 @@ urlpatterns = [
         BuyerOrderPaymentVerifyView.as_view(),
         name="buyer-order-payment-verify",
     ),
-    path("payments/chapa/callback/", ChapaCallbackView.as_view(), name="chapa-callback"),
-    path("payments/chapa/webhook/", ChapaWebhookView.as_view(), name="chapa-webhook"),
+
+    # Chapa payments
+    path(
+        "payments/chapa/callback/",
+        ChapaCallbackView.as_view(),
+        name="chapa-callback",
+    ),
+    path(
+        "payments/chapa/webhook/",
+        ChapaWebhookView.as_view(),
+        name="chapa-webhook",
+    ),
 ]

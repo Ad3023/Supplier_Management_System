@@ -502,6 +502,70 @@
   gap: 15px;
 }
 
+.buyer-application-card {
+  width: min(100%, 760px);
+}
+
+.buyer-application-form {
+  display: grid;
+  gap: 22px;
+}
+
+.buyer-application-section {
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e8edf5;
+}
+
+.buyer-application-section-heading {
+  margin-bottom: 14px;
+}
+
+.buyer-application-section-heading h2 {
+  margin: 0;
+  color: #172541;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.buyer-application-section-heading p {
+  margin: 5px 0 0;
+  color: #77839a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.buyer-application-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px 18px;
+}
+
+.buyer-application-company {
+  grid-template-columns: 1fr;
+}
+
+.buyer-application-form .auth-field > span:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.buyer-application-field-meta {
+  color: #77839a;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.buyer-application-address {
+  grid-column: 1 / -1;
+}
+
+.buyer-application-submit {
+  justify-self: start;
+  min-width: 220px;
+}
+
 .auth-field {
   display: grid;
   gap: 6px;
@@ -1455,6 +1519,18 @@
 
   .auth-card {
     padding: 24px 20px;
+  }
+
+  .buyer-application-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .buyer-application-address {
+    grid-column: auto;
+  }
+
+  .buyer-application-submit {
+    width: 100%;
   }
 
   .field-pair {

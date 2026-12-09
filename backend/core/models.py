@@ -1,3 +1,4 @@
+
 import uuid
 
 from django.conf import settings
@@ -64,6 +65,7 @@ class BusinessBuyer(models.Model):
     city = models.CharField(max_length=100, blank=True)
     country = models.CharField(max_length=100, blank=True)
     notes = models.TextField(blank=True)
+    rejection_reason = models.TextField(blank=True)
     status = models.CharField(
         max_length=16,
         choices=Status.choices,
@@ -417,3 +419,29 @@ class WholesalePayment(models.Model):
 
     def __str__(self):
         return f"Chapa payment {self.tx_ref} for order {self.order_id}"
+
+
+class AdminNotification(models.Model):
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="admin_notifications",
+    )
+    buyer = models.ForeignKey(
+        BusinessBuyer,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="admin_notifications",
+    )
+    title = models.CharField(max_length=255)
+    message = models.TextField()
+    link = models.CharField(max_length=500, blank=True)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
