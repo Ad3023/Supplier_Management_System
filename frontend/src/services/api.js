@@ -215,6 +215,14 @@ export function registerBusinessBuyer(payload) {
   return postWithCsrf('/business-buyers/register/', payload)
 }
 
+export function verifyBusinessBuyerEmail(payload) {
+  return postWithCsrf('/business-buyers/verify-email/', payload)
+}
+
+export function resendBusinessBuyerVerification(email) {
+  return postWithCsrf('/business-buyers/resend-verification/', { email })
+}
+
 export function activateBusinessBuyerAccount(payload) {
   return postWithCsrf('/buyer-auth/activate/', payload)
 }

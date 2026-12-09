@@ -1,8 +1,10 @@
-
+﻿
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import BusinessBuyer, SupplierProfile
@@ -211,3 +213,61 @@ class BuyerDecisionSerializer(serializers.Serializer):
             })
 
         return attrs
+
+
+class BuyerRegistrationStartSerializer(BusinessBuyerRegistrationSerializer):
+    password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+        trim_whitespace=False,
+    )
+    password_confirm = serializers.CharField(
+        write_only=True,
+        min_length=8,
+        trim_whitespace=False,
+    )
+
+    class Meta(BusinessBuyerRegistrationSerializer.Meta):
+        fields = BusinessBuyerRegistrationSerializer.Meta.fields + (
+            "password",
+            "password_confirm",
+        )
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["password_confirm"]:
+            raise serializers.ValidationError({
+                "password_confirm": "The passwords do not match."
+            })
+
+        candidate = User(
+            email=attrs["email"],
+            first_name=attrs["contact_name"],
+        )
+
+        try:
+            validate_password(attrs["password"], candidate)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({
+                "password": error.messages
+            }) from error
+
+        return attrs
+
+
+class BuyerRegistrationVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.RegexField(
+        regex=r"^\d{6}$",
+        min_length=6,
+        max_length=6,
+    )
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class BuyerRegistrationResendSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()

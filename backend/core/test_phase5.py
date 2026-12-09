@@ -1,8 +1,9 @@
-from django.contrib.auth import get_user_model
+﻿from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import Group
 from django.test import override_settings
 from rest_framework.test import APIClient, APITestCase
+from unittest.mock import patch
 
 from .models import BusinessBuyer, SupplierProfile
 from .roles import SUPPLIER_ADMIN_ROLE, SUPPLIER_STAFF_ROLE
@@ -101,22 +102,37 @@ class Phase5ApiTests(APITestCase):
         self.assertEqual(saved.data["profile"]["legal_name"], payload["legal_name"])
 
     def test_public_buyer_registration_creates_pending_record(self):
-        response = self.client.post(
-            "/api/business-buyers/register/",
-            {
-                "company_name": "Independent Buyer PLC",
-                "contact_name": "Buyer Contact",
-                "email": "buyer@example.test",
-                "phone": "+251911000000",
-                "city": "Addis Ababa",
-                "country": "Ethiopia",
-                "address": "",
-            },
-            format="json",
-        )
+        payload = {
+            "company_name": "Independent Buyer PLC",
+            "contact_name": "Buyer Contact",
+            "email": "buyer@example.test",
+            "phone": "+251911000000",
+            "city": "Addis Ababa",
+            "country": "Ethiopia",
+            "address": "",
+            "password": "Buyer-Registration-Test-Passphrase!2026",
+            "password_confirm": "Buyer-Registration-Test-Passphrase!2026",
+        }
 
-        self.assertEqual(response.status_code, 201, response.data)
-        buyer = BusinessBuyer.objects.get(pk=response.data["buyer"]["id"])
+        with patch("core.buyer_registration._generate_otp", return_value="123456"), patch(
+            "core.buyer_registration._send_buyer_registration_otp"
+        ):
+            started = self.client.post(
+                "/api/business-buyers/register/",
+                payload,
+                format="json",
+            )
+            self.assertEqual(started.status_code, 200, started.data)
+            self.assertFalse(BusinessBuyer.objects.filter(email=payload["email"]).exists())
+
+            verified = self.client.post(
+                "/api/business-buyers/verify-email/",
+                {"email": payload["email"], "otp": "123456"},
+                format="json",
+            )
+            self.assertEqual(verified.status_code, 201, verified.data)
+
+        buyer = BusinessBuyer.objects.get(email=payload["email"])
         self.assertEqual(buyer.status, BusinessBuyer.Status.PENDING)
         self.assertEqual(buyer.api_key_hash, "")
         self.assertEqual(buyer.phone, "+251911000000")
@@ -127,6 +143,10 @@ class Phase5ApiTests(APITestCase):
         self.assertEqual(buyer.tax_id, "")
         self.assertEqual(buyer.website, "")
         self.assertEqual(buyer.api_base_url, "")
+        self.assertIsNotNone(buyer.user)
+        self.assertTrue(
+            check_password(payload["password"], buyer.user.password)
+        )
 
         visible_to_admin = self.admin_client.get("/api/business-buyers/")
         self.assertEqual(visible_to_admin.status_code, 200)
@@ -140,7 +160,7 @@ class Phase5ApiTests(APITestCase):
         self.assertEqual(approved.status_code, 200, approved.data)
         buyer.refresh_from_db()
         self.assertEqual(buyer.status, BusinessBuyer.Status.APPROVED)
-        self.assertTrue(buyer.activation_token_hash)
+        self.assertEqual(buyer.activation_token_hash, "")
 
     def test_public_buyer_registration_requires_all_six_application_fields(self):
         required_fields = (
@@ -184,22 +204,39 @@ class Phase5ApiTests(APITestCase):
             "city": "Addis Ababa",
             "country": "Ethiopia",
             "address": "",
+            "password": "Buyer-Registration-Test-Passphrase!2026",
+            "password_confirm": "Buyer-Registration-Test-Passphrase!2026",
         }
-        created = self.client.post(
-            "/api/business-buyers/register/",
-            payload,
-            format="json",
-        )
-        duplicate = self.client.post(
-            "/api/business-buyers/register/",
-            {**payload, "email": payload["email"].upper()},
-            format="json",
-        )
 
-        self.assertEqual(created.status_code, 201, created.data)
-        self.assertEqual(duplicate.status_code, 400)
+        with patch("core.buyer_registration._generate_otp", return_value="123456"), patch(
+            "core.buyer_registration._send_buyer_registration_otp"
+        ):
+            created = self.client.post(
+                "/api/business-buyers/register/",
+                payload,
+                format="json",
+            )
+            self.assertEqual(created.status_code, 200, created.data)
+
+            verified = self.client.post(
+                "/api/business-buyers/verify-email/",
+                {"email": payload["email"], "otp": "123456"},
+                format="json",
+            )
+            self.assertEqual(verified.status_code, 201, verified.data)
+
+            duplicate = self.client.post(
+                "/api/business-buyers/register/",
+                {**payload, "email": payload["email"].upper()},
+                format="json",
+            )
+
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
         self.assertIn("email", duplicate.data)
-        self.assertEqual(BusinessBuyer.objects.filter(email__iexact=payload["email"]).count(), 1)
+        self.assertEqual(
+            BusinessBuyer.objects.filter(email__iexact=payload["email"]).count(),
+            1,
+        )
 
     def test_existing_buyer_application_details_remain_available_to_admins(self):
         buyer = BusinessBuyer.objects.create(
@@ -333,3 +370,4 @@ class Phase5ApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["company_name"], "Beta Buyer")
+

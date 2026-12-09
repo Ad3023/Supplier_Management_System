@@ -22,9 +22,18 @@ from .buyer_accounts import create_buyer_activation_token
 from .buyer_credentials import issue_buyer_api_key
 from .business_serializers import (
     BuyerDecisionSerializer,
-    BusinessBuyerRegistrationSerializer,
+    BuyerRegistrationResendSerializer,
+    BuyerRegistrationStartSerializer,
+    BuyerRegistrationVerifySerializer,
     BusinessBuyerSerializer,
 )
+from .buyer_registration import (
+    BuyerRegistrationError,
+    resend_buyer_registration_otp,
+    start_buyer_registration,
+    verify_buyer_registration,
+)
+from .email_verification import EmailDeliveryError
 from .models import AdminNotification, BusinessBuyer
 from .permissions import IsSupplierAdmin
 from .roles import MAIN_SUPPLIER_ADMIN_ROLE, SUPPLIER_ADMIN_ROLE
@@ -83,12 +92,58 @@ class BuyerRegistrationView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
-    @transaction.atomic
     def post(self, request):
-        serializer = BusinessBuyerRegistrationSerializer(data=request.data)
+        serializer = BuyerRegistrationStartSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        buyer = serializer.save()
+        validated = serializer.validated_data.copy()
+        password = validated.pop("password")
+        validated.pop("password_confirm")
+
+        try:
+            start_buyer_registration(validated, password)
+        except BuyerRegistrationError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except EmailDeliveryError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(
+            {
+                "detail": (
+                    "A verification code has been sent to your email. "
+                    "Enter the code to complete your application."
+                ),
+                "email": validated["email"],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class BuyerRegistrationVerifyView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = BuyerRegistrationVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            buyer = verify_buyer_registration(
+                serializer.validated_data["email"],
+                serializer.validated_data["otp"],
+            )
+        except BuyerRegistrationError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         create_buyer_registration_notifications(buyer)
 
@@ -96,11 +151,41 @@ class BuyerRegistrationView(APIView):
             {
                 "buyer": BusinessBuyerSerializer(buyer).data,
                 "detail": (
-                    "Your business buyer application was submitted "
-                    "successfully and is awaiting review."
+                    "Your email has been verified and your business buyer "
+                    "application has been submitted. It is awaiting admin review."
                 ),
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class BuyerRegistrationResendView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = BuyerRegistrationResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            resend_buyer_registration_otp(
+                serializer.validated_data["email"]
+            )
+        except BuyerRegistrationError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except EmailDeliveryError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(
+            {"detail": "A new verification code has been sent."},
+            status=status.HTTP_200_OK,
         )
 
 

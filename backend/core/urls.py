@@ -32,6 +32,8 @@ from .catalog_import_views import (
 from .buyer_views import (
     BuyerIntegrationIdentityView,
     BuyerRegistrationView,
+    BuyerRegistrationVerifyView,
+    BuyerRegistrationResendView,
     BusinessBuyerDetailView,
     BusinessBuyerListView,
     BusinessBuyerReviewView,
@@ -179,6 +181,16 @@ urlpatterns = [
         "business-buyers/register/",
         BuyerRegistrationView.as_view(),
         name="business-buyer-register",
+    ),
+    path(
+        "business-buyers/verify-email/",
+        BuyerRegistrationVerifyView.as_view(),
+        name="business-buyer-verify-email",
+    ),
+    path(
+        "business-buyers/resend-verification/",
+        BuyerRegistrationResendView.as_view(),
+        name="business-buyer-resend-verification",
     ),
     path(
         "business-buyers/",

@@ -1,12 +1,14 @@
 
+import json
+import os
 import secrets
+import urllib.error
+import urllib.request
 from datetime import timedelta
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import Group
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
@@ -28,36 +30,51 @@ class BuyerRegistrationError(Exception):
 
 
 def _send_buyer_registration_otp(email, code):
-    subject = "Verify your business buyer email"
+    api_key = os.getenv("RESEND_API_KEY", "").strip()
 
-    message = (
-        "Hello,\n\n"
-        "Thank you for registering as a business buyer.\n\n"
-        f"Your email verification code is: {code}\n\n"
-        "This code expires in 10 minutes. "
-        "Do not share this code with anyone.\n\n"
-        "If you did not request this registration, "
-        "you can ignore this email.\n\n"
-        "Supplier Management System"
+    if not api_key:
+        raise EmailDeliveryError("RESEND_API_KEY is not configured.")
+
+    payload = {
+        "from": "Supplier Management <onboarding@resend.dev>",
+        "to": [email],
+        "subject": "Verify your business buyer email",
+        "text": (
+            "Hello,\\n\\n"
+            "Thank you for registering as a business buyer.\\n\\n"
+            f"Your email verification code is: {code}\\n\\n"
+            "This code expires in 10 minutes. "
+            "Do not share this code with anyone.\\n\\n"
+            "Supplier Management System"
+        ),
+    }
+
+    request = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
     )
 
     try:
-        sent = send_mail(
-            subject=subject,
-            message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[email],
-            fail_silently=False,
-        )
-    except Exception as error:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.loads(response.read().decode("utf-8"))
+            if response.status not in (200, 201) or not result.get("id"):
+                raise EmailDeliveryError(
+                    "Resend did not confirm the buyer verification email."
+                )
+    except urllib.error.HTTPError as error:
+        details = error.read().decode("utf-8", errors="replace")
         raise EmailDeliveryError(
-            "Could not send the buyer verification email."
+            f"Resend API error ({error.code}): {details}"
         ) from error
-
-    if sent != 1:
+    except urllib.error.URLError as error:
         raise EmailDeliveryError(
-            "The buyer verification email was not accepted for delivery."
-        )
+            f"Could not connect to Resend: {error.reason}"
+        ) from error
 
 
 def _generate_otp():
