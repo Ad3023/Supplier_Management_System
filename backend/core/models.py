@@ -105,6 +105,44 @@ class BusinessBuyer(models.Model):
         return self.company_name
 
 
+class BuyerRegistrationVerification(models.Model):
+    """
+    Temporarily stores business buyer registration details
+    until the buyer successfully verifies their email.
+    """
+
+    company_name = models.CharField(max_length=255)
+    contact_name = models.CharField(max_length=255)
+    email = models.EmailField(unique=True)
+    phone = models.CharField(max_length=40)
+    city = models.CharField(max_length=100)
+    country = models.CharField(max_length=100)
+    address = models.TextField(blank=True)
+
+    # Store only a Django password hash, never a plain-text password.
+    password_hash = models.CharField(max_length=128)
+
+    # Store only the hashed six-digit OTP.
+    otp_hash = models.CharField(max_length=128, blank=True)
+
+    expires_at = models.DateTimeField(null=True, blank=True)
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["expires_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.company_name} - {self.email}"
+
+
 class BuyerCart(models.Model):
     buyer = models.OneToOneField(
         BusinessBuyer,
@@ -418,7 +456,7 @@ class WholesalePayment(models.Model):
         ordering = ["-created_at", "-id"]
 
     def __str__(self):
-        return f"Chapa payment {self.tx_ref} for order {self.order_id}"
+        return f"Chapa payment {self.tx_ref}"
 
 
 class AdminNotification(models.Model):
