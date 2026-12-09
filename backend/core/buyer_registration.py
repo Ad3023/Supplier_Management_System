@@ -55,6 +55,8 @@ def _send_buyer_registration_otp(email, code):
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "SupplierManagementSystem/1.0",
         },
         method="POST",
     )
