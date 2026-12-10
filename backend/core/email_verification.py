@@ -1,9 +1,11 @@
-
+﻿
+import json
+import os
 import secrets
+import urllib.request
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.utils import timezone
@@ -18,6 +20,47 @@ VERIFICATION_LOCKOUT = timedelta(minutes=15)
 
 class EmailDeliveryError(Exception):
     pass
+
+
+def send_email_via_apps_script(email, subject, body):
+    url = os.getenv("GOOGLE_APPS_SCRIPT_URL", "").strip()
+    token = os.getenv("GOOGLE_APPS_SCRIPT_TOKEN", "").strip()
+
+    if not url or not token:
+        raise EmailDeliveryError(
+            "Google Apps Script email settings are missing."
+        )
+
+    payload = json.dumps({
+        "token": token,
+        "email": email,
+        "subject": subject,
+        "body": body,
+    }).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except Exception as error:
+        raise EmailDeliveryError(
+            f"Google Apps Script email request failed: {error}"
+        ) from error
+
+    if not isinstance(result, dict) or not result.get("success"):
+        error_message = (
+            result.get("error", "Unknown email delivery error")
+            if isinstance(result, dict)
+            else "Invalid response from email service"
+        )
+        raise EmailDeliveryError(error_message)
+
 
 
 def is_email_verified(user):
@@ -36,24 +79,11 @@ def send_resend_email(user, code):
         "Do not share this code with anyone."
     )
 
-    try:
-        sent = send_mail(
-            subject="Your Supplier Management verification code",
-            message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            fail_silently=False,
-        )
-        if sent != 1:
-            raise EmailDeliveryError(
-                "The supplier verification email was not sent."
-            )
-    except Exception as error:
-        if isinstance(error, EmailDeliveryError):
-            raise
-        raise EmailDeliveryError(
-            f"Could not send supplier verification email: {error}"
-        ) from error
+    send_email_via_apps_script(
+        user.email,
+        "Your Supplier Management verification code",
+        message,
+    )
 
 
 def send_verification_code(user, *, bypass_cooldown=False):

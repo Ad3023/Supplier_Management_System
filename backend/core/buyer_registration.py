@@ -4,13 +4,12 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.mail import send_mail
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import Group
 from django.db import transaction
 from django.utils import timezone
 
-from .email_verification import EmailDeliveryError
+from .email_verification import EmailDeliveryError, send_email_via_apps_script
 from .models import BusinessBuyer, BuyerRegistrationVerification
 from .roles import BUSINESS_BUYER_ROLE
 
@@ -37,24 +36,11 @@ def _send_buyer_registration_otp(email, code):
         "Supplier Management System"
     )
 
-    try:
-        sent = send_mail(
-            subject="Verify your business buyer email",
-            message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[email],
-            fail_silently=False,
-        )
-        if sent != 1:
-            raise EmailDeliveryError(
-                "The buyer verification email was not sent."
-            )
-    except Exception as error:
-        if isinstance(error, EmailDeliveryError):
-            raise
-        raise EmailDeliveryError(
-            f"Could not send buyer verification email: {error}"
-        ) from error
+    send_email_via_apps_script(
+        email,
+        "Verify your business buyer email",
+        message,
+    )
 
 
 def _generate_otp():
