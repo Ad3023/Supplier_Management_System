@@ -39,6 +39,20 @@ export default function ReportsAnalyticsPage() {
   const trend = report?.sales_trend || []
   const maxRevenue = Math.max(1, ...trend.map((item) => Number(item.revenue)))
 
+  const statusEntries = Object.entries(report?.status_counts || {})
+    .filter(([, count]) => Number(count) > 0)
+  const statusTotal = statusEntries.reduce((sum, [, count]) => sum + Number(count), 0)
+  const chartColors = ['#e0a52e', '#2563eb', '#16a34a', '#8b5cf6', '#ef4444', '#64748b']
+  let chartProgress = 0
+  const statusGradient = statusTotal
+    ? statusEntries.map(([, count], index) => {
+        const start = chartProgress
+        chartProgress += Number(count) / statusTotal * 100
+        return `${chartColors[index % chartColors.length]} ${start}% ${chartProgress}%`
+      }).join(', ')
+    : '#e5eaf1 0% 100%'
+
+
   return (
     <section className="reports-page">
       <div className="reports-heading">
@@ -166,6 +180,54 @@ export default function ReportsAnalyticsPage() {
               </div>
             )}
           </section>
+          <section className="reports-chart-grid">
+            <article className="report-panel">
+              <h3>Paid sales chart</h3>
+              {trend.length === 0 ? <p>No paid sales available.</p> : (
+                <div className="reports-column-chart">
+                  {trend.slice(-14).map((item, index) => (
+                    <div className="reports-column-item" key={`${item.day}-${item.currency}-${index}`}>
+                      <strong>{money(item.revenue, item.currency)}</strong>
+                      <div className="reports-column-track">
+                        <div className="reports-column-bar" style={{
+                          height: `${Math.max(4, Number(item.revenue) / maxRevenue * 160)}px`,
+                        }} />
+                      </div>
+                      <span>{item.day.slice(5)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+
+            <article className="report-panel">
+              <h3>Order status chart</h3>
+              {statusTotal === 0 ? <p>No orders recorded.</p> : (
+                <div className="reports-donut-layout">
+                  <div className="reports-donut" style={{
+                    background: `conic-gradient(${statusGradient})`,
+                  }}>
+                    <div className="reports-donut-hole">
+                      <strong>{statusTotal}</strong>
+                      <span>Orders</span>
+                    </div>
+                  </div>
+                  <div className="reports-chart-legend">
+                    {statusEntries.map(([status, count], index) => (
+                      <div key={status}>
+                        <span className="reports-legend-dot" style={{
+                          background: chartColors[index % chartColors.length],
+                        }} />
+                        <span>{status.replaceAll('_', ' ')}</span>
+                        <strong>{count}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </article>
+          </section>
+
           <p className="reports-date-range">
             Period: {report.start_date} to {report.end_date}
           </p>
