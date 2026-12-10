@@ -174,7 +174,14 @@ function AppShell() {
         <div className="nav-caption">WORKSPACE</div>
         <nav className="primary-nav">
           {navigationItems
-            .filter(({ adminOnly }) => !adminOnly || supplierAdminRoles.includes(user.role))
+            .filter(({ adminOnly, to }) => (
+              (!adminOnly || supplierAdminRoles.includes(user.role)) &&
+              !(user.role === 'main_supplier_admin' && [
+                '/supplier-profile',
+                '/communications',
+                '/api-integration',
+              ].includes(to))
+            ))
             .map(({ to, label, end }) => (
               <NavLink
                 key={to}
