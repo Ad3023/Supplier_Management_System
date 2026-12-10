@@ -4,6 +4,21 @@
   grid-template-columns: 236px minmax(0, 1fr);
 }
 
+@media (min-width: 761px) {
+  .app-shell {
+    display: block;
+    padding-left: 236px;
+  }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 236px;
+    height: 100vh;
+    z-index: 100;
+  }
+}
+
 .sidebar {
   position: sticky;
   top: 0;
@@ -2598,6 +2613,21 @@
 .buyer-portal-with-sidebar > .buyer-sidebar { grid-column: 1; grid-row: 1 / span 20; }
 
 .buyer-portal-with-sidebar .buyer-cart-panel { width: 100%; max-width: none; }
+
+@media (min-width: 761px) {
+  .buyer-portal-with-sidebar {
+    display: block;
+    padding-left: 260px;
+  }
+
+  .buyer-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 260px;
+    height: 100vh;
+    z-index: 100;
+  }
+}
 
 @media (max-width: 760px) {
   .buyer-portal-with-sidebar {
