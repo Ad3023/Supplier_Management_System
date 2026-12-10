@@ -180,6 +180,10 @@ function AppShell() {
                 '/supplier-profile',
                 '/communications',
                 '/api-integration',
+                '/delivery-tracking',
+                '/dispatch-management',
+                '/quotation-management',
+                '/rfq-management',
               ].includes(to))
             ))
             .map(({ to, label, end }) => (
