@@ -65,6 +65,7 @@ from .payment_views import (
     ChapaWebhookView,
 )
 from .profile_views import SupplierProfileView
+from .report_views import ReportsAnalyticsView
 from .promotion_views import (
     PromotionDetailView,
     PromotionListCreateView,
@@ -245,6 +246,9 @@ urlpatterns = [
         BuyerCartItemDetailView.as_view(),
         name="buyer-cart-item-detail",
     ),
+
+    # Reports and analytics
+    path("reports/analytics/", ReportsAnalyticsView.as_view(), name="reports-analytics"),
 
     # Orders
     path("orders/", SupplierOrderListView.as_view(), name="supplier-order-list"),

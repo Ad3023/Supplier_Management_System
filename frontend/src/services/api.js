@@ -318,3 +318,7 @@ export async function getAdminNotifications() {
 export function markAdminNotificationRead(notificationId) {
   return postWithCsrf(`/admin-notifications/${notificationId}/read/`, {})
 }
+export async function getReportsAnalytics(params = {}) {
+  const response = await apiClient.get('/reports/analytics/', { params })
+  return response.data
+}
