@@ -133,22 +133,46 @@ export default function BuyerCartPage() {
   }
 
   return (
-    <main className="buyer-portal">
-      {/* Buyer navigation */}
-      <header className="buyer-portal-header buyer-navigation">
-        <div className="buyer-brand">
-          <p className="eyebrow">BUSINESS BUYER</p>
-          <h1>Ethio Tech Market</h1>
-          <p>{buyer?.company_name} ? {buyer?.email}</p>
+    <main className="buyer-portal buyer-portal-with-sidebar">
+      <aside className="buyer-sidebar">
+        <div className="buyer-sidebar-brand">
+          <span className="buyer-brand-mark">ET</span>
+          <div>
+            <strong>Ethio Tech</strong>
+            <small>MARKET</small>
+          </div>
         </div>
-        <nav className="buyer-portal-actions" aria-label="Buyer navigation">
-          <Link className="secondary-button" to="/shop">Dashboard</Link>
-          <Link className="secondary-button" to="/shop">Shop</Link>
-          <Link className="secondary-button" to="/buyer/cart">My Cart</Link>
-          <Link className="secondary-button" to="/buyer/orders">Order History</Link>
-          <button className="secondary-button" type="button" onClick={signOut}>Sign out</button>
+
+        <div className="buyer-sidebar-profile">
+          <span className="buyer-profile-avatar">B</span>
+          <div>
+            <strong>{buyer?.company_name || "Business Buyer"}</strong>
+            <small>{buyer?.email}</small>
+          </div>
+        </div>
+
+        <p className="buyer-sidebar-label">WORKSPACE</p>
+        <nav className="buyer-sidebar-nav" aria-label="Buyer navigation">
+          <Link className="buyer-sidebar-link" to="/shop">
+            <span>?</span> Dashboard
+          </Link>
+          <Link className="buyer-sidebar-link" to="/shop">
+            <span>?</span> Shop products
+          </Link>
+          <Link className="buyer-sidebar-link active" to="/buyer/cart">
+            <span>??</span> My Cart
+          </Link>
+          <Link className="buyer-sidebar-link " to="/buyer/orders">
+            <span>?</span> Order History
+          </Link>
         </nav>
-      </header>
+
+        <div className="buyer-sidebar-bottom">
+          <button type="button" className="buyer-sidebar-signout" onClick={signOut}>
+            <span>?</span> Sign out
+          </button>
+        </div>
+      </aside>
 
       <section className="buyer-cart-panel">
         {error && <p className="form-message error" role="alert">{error}</p>}
