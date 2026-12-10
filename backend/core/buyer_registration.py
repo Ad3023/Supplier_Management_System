@@ -1,12 +1,10 @@
 
-import json
-import os
 import secrets
-import urllib.error
-import urllib.request
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.mail import send_mail
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import Group
 from django.db import transaction
@@ -30,52 +28,32 @@ class BuyerRegistrationError(Exception):
 
 
 def _send_buyer_registration_otp(email, code):
-    api_key = os.getenv("RESEND_API_KEY", "").strip()
-
-    if not api_key:
-        raise EmailDeliveryError("RESEND_API_KEY is not configured.")
-
-    payload = {
-        "from": "Supplier Management <onboarding@resend.dev>",
-        "to": [email],
-        "subject": "Verify your business buyer email",
-        "text": (
-            "Hello,\\n\\n"
-            "Thank you for registering as a business buyer.\\n\\n"
-            f"Your email verification code is: {code}\\n\\n"
-            "This code expires in 10 minutes. "
-            "Do not share this code with anyone.\\n\\n"
-            "Supplier Management System"
-        ),
-    }
-
-    request = urllib.request.Request(
-        "https://api.resend.com/emails",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "SupplierManagementSystem/1.0",
-        },
-        method="POST",
+    message = (
+        "Hello,\n\n"
+        "Thank you for registering as a business buyer.\n\n"
+        f"Your email verification code is: {code}\n\n"
+        "This code expires in 10 minutes. "
+        "Do not share this code with anyone.\n\n"
+        "Supplier Management System"
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read().decode("utf-8"))
-            if response.status not in (200, 201) or not result.get("id"):
-                raise EmailDeliveryError(
-                    "Resend did not confirm the buyer verification email."
-                )
-    except urllib.error.HTTPError as error:
-        details = error.read().decode("utf-8", errors="replace")
+        sent = send_mail(
+            subject="Verify your business buyer email",
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[email],
+            fail_silently=False,
+        )
+        if sent != 1:
+            raise EmailDeliveryError(
+                "The buyer verification email was not sent."
+            )
+    except Exception as error:
+        if isinstance(error, EmailDeliveryError):
+            raise
         raise EmailDeliveryError(
-            f"Resend API error ({error.code}): {details}"
-        ) from error
-    except urllib.error.URLError as error:
-        raise EmailDeliveryError(
-            f"Could not connect to Resend: {error.reason}"
+            f"Could not send buyer verification email: {error}"
         ) from error
 
 

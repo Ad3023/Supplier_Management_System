@@ -1,11 +1,9 @@
 
-import json
-import os
 import secrets
-import urllib.error
-import urllib.request
 from datetime import timedelta
 
+from django.conf import settings
+from django.core.mail import send_mail
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.utils import timezone
@@ -31,47 +29,30 @@ def is_email_verified(user):
 
 
 def send_resend_email(user, code):
-    api_key = os.getenv("RESEND_API_KEY", "").strip()
-
-    if not api_key:
-        raise EmailDeliveryError("RESEND_API_KEY is not configured.")
-
-    payload = {
-        "from": "Supplier Management <onboarding@resend.dev>",
-        "to": [user.email],
-        "subject": "Your Supplier Management verification code",
-        "text": (
-            f"Hello {user.first_name or user.username},\n\n"
-            f"Your email verification code is: {code}\n\n"
-            "Enter this code in Supplier Management within 10 minutes. "
-            "Do not share this code with anyone."
-        ),
-    }
-
-    request = urllib.request.Request(
-        "https://api.resend.com/emails",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
+    message = (
+        f"Hello {user.first_name or user.username},\n\n"
+        f"Your email verification code is: {code}\n\n"
+        "Enter this code in Supplier Management within 10 minutes. "
+        "Do not share this code with anyone."
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read().decode("utf-8"))
-            if response.status not in (200, 201) or not result.get("id"):
-                raise EmailDeliveryError("Resend did not confirm email delivery.")
-
-    except urllib.error.HTTPError as error:
-        details = error.read().decode("utf-8", errors="replace")
+        sent = send_mail(
+            subject="Your Supplier Management verification code",
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            fail_silently=False,
+        )
+        if sent != 1:
+            raise EmailDeliveryError(
+                "The supplier verification email was not sent."
+            )
+    except Exception as error:
+        if isinstance(error, EmailDeliveryError):
+            raise
         raise EmailDeliveryError(
-            f"Resend API error ({error.code}): {details}"
-        ) from error
-    except urllib.error.URLError as error:
-        raise EmailDeliveryError(
-            f"Could not connect to Resend: {error.reason}"
+            f"Could not send supplier verification email: {error}"
         ) from error
 
 
