@@ -2241,3 +2241,196 @@
     margin: 10px 0 0;
   }
 }
+
+/* ===== Modern Supplier Dashboard Design ===== */
+
+.dashboard {
+  gap: 26px;
+}
+
+.welcome-panel {
+  min-height: 260px;
+  padding: 42px;
+  border: 0;
+  border-radius: 20px;
+  background: linear-gradient(120deg, #101f3d 0%, #173d70 55%, #2563a6 100%);
+  box-shadow: 0 14px 35px rgba(20, 48, 88, 0.16);
+}
+
+.welcome-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 570px;
+}
+
+.welcome-copy .eyebrow {
+  color: #9ccaff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.welcome-copy h2 {
+  max-width: 520px;
+  margin: 16px 0 12px;
+  color: #fff;
+  font-size: clamp(25px, 3vw, 36px);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.welcome-copy > p:last-child {
+  max-width: 490px;
+  color: #d4e2f5;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.welcome-art {
+  opacity: 0.8;
+  transform: scale(1.12);
+}
+
+.section-heading h2 {
+  color: #142744;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.section-heading p {
+  font-size: 13px;
+}
+
+.status-card {
+  padding: 25px;
+  border: 1px solid #e5ebf4;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 5px 20px rgba(25, 45, 75, 0.05);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.status-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(25, 45, 75, 0.09);
+}
+
+.status-card h2 {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.status-card-heading p {
+  font-size: 13px;
+}
+
+.status-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: #eaf2ff;
+}
+
+.status-icon svg {
+  width: 23px;
+  height: 23px;
+  stroke: #2563eb;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.connection-row {
+  min-height: 52px;
+  margin-top: 20px;
+  padding: 0 15px;
+  border-radius: 10px;
+  background: #f5f8fc;
+}
+
+.connection-row strong {
+  color: #243b5c;
+  font-size: 14px;
+}
+
+.connection-indicator.online {
+  background: #16a36a;
+  box-shadow: 0 0 0 4px #d9f6e8;
+}
+
+.foundation-note {
+  padding: 21px 23px;
+  border: 1px solid #dce8f8;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #f1f6ff, #f8faff);
+}
+
+.foundation-note h2 {
+  color: #244b80;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.foundation-note p {
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.note-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: #dceaff;
+  color: #2563a6;
+  font-weight: 800;
+}
+
+.retry-button {
+  border-radius: 8px;
+  background: #245da5;
+  color: #fff;
+}
+
+.retry-button:hover {
+  background: #17477f;
+}
+
+@media (max-width: 700px) {
+  .welcome-panel {
+    min-height: 220px;
+    padding: 28px 23px;
+  }
+
+  .welcome-copy h2 {
+    font-size: 26px;
+  }
+
+  .welcome-art {
+    opacity: 0.2;
+  }
+
+  .status-card {
+    padding: 19px;
+  }
+}
+
+/* ===== End Dashboard Design ===== */
+
+
+/* Static dashboard background */
+.welcome-panel,
+.status-card,
+.foundation-note {
+  transform: none !important;
+  animation: none !important;
+  transition: none !important;
+  background-attachment: scroll !important;
+}
+
+.status-card:hover {
+  transform: none !important;
+}
+
