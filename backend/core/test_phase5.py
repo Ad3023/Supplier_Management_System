@@ -371,3 +371,43 @@ class Phase5ApiTests(APITestCase):
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["company_name"], "Beta Buyer")
 
+    def test_admin_can_delete_buyer_and_linked_account(self):
+        buyer_user = User.objects.create_user(
+            username="delete-buyer-account",
+            email="delete-buyer@example.test",
+            password="Secure-Buyer-Delete-Passphrase!",
+        )
+        buyer = BusinessBuyer.objects.create(
+            company_name="Delete Buyer PLC",
+            contact_name="Delete Contact",
+            email=buyer_user.email,
+            user=buyer_user,
+        )
+
+        response = self.admin_client.delete(
+            f"/api/business-buyers/{buyer.pk}/"
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(BusinessBuyer.objects.filter(pk=buyer.pk).exists())
+        self.assertFalse(User.objects.filter(pk=buyer_user.pk).exists())
+
+    def test_admin_cannot_delete_buyer_with_orders(self):
+        from decimal import Decimal
+        from .models import WholesaleOrder
+
+        buyer = self.create_buyer("Buyer With Orders")
+        order = WholesaleOrder.objects.create(
+            buyer=buyer,
+            buyer_company_name=buyer.company_name,
+            subtotal=Decimal("100.00"),
+            total=Decimal("100.00"),
+        )
+
+        response = self.admin_client.delete(
+            f"/api/business-buyers/{buyer.pk}/"
+        )
+
+        self.assertEqual(response.status_code, 409, response.data)
+        self.assertTrue(BusinessBuyer.objects.filter(pk=buyer.pk).exists())
+        self.assertTrue(WholesaleOrder.objects.filter(pk=order.pk).exists())

@@ -34,7 +34,12 @@ from .buyer_registration import (
     verify_buyer_registration,
 )
 from .email_verification import EmailDeliveryError
-from .models import AdminNotification, BusinessBuyer
+from .models import (
+    AdminNotification,
+    BusinessBuyer,
+    BuyerRegistrationVerification,
+    WholesaleOrder,
+)
 from .permissions import IsSupplierAdmin
 from .roles import MAIN_SUPPLIER_ADMIN_ROLE, SUPPLIER_ADMIN_ROLE
 
@@ -220,11 +225,47 @@ class BusinessBuyerListView(generics.ListAPIView):
         return queryset
 
 
+@method_decorator(csrf_protect, name="dispatch")
 class BusinessBuyerDetailView(generics.RetrieveUpdateAPIView):
     serializer_class = BusinessBuyerSerializer
     permission_classes = [IsSupplierAdmin]
     queryset = BusinessBuyer.objects.all()
     lookup_url_kwarg = "buyer_id"
+
+    @transaction.atomic
+    def delete(self, request, *args, **kwargs):
+        buyer = get_object_or_404(
+            BusinessBuyer.objects.select_for_update(),
+            pk=kwargs["buyer_id"],
+        )
+
+        if WholesaleOrder.objects.filter(buyer=buyer).exists():
+            return Response(
+                {
+                    "detail": (
+                        "This buyer cannot be deleted because purchase "
+                        "orders are linked to this account. Suspend the "
+                        "buyer instead to preserve order history."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        buyer_user = buyer.user
+
+        BuyerRegistrationVerification.objects.filter(
+            email__iexact=buyer.email
+        ).delete()
+
+        buyer.delete()
+
+        if buyer_user is not None:
+            buyer_user.delete()
+
+        return Response(
+            {"detail": "Buyer and linked account deleted successfully."},
+            status=status.HTTP_200_OK,
+        )
 
 
 @method_decorator(csrf_protect, name="dispatch")

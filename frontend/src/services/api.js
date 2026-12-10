@@ -211,6 +211,10 @@ export function rotateBusinessBuyerKey(buyerId) {
   return postWithCsrf(`/business-buyers/${buyerId}/rotate-api-key/`, {})
 }
 
+export function deleteBusinessBuyer(buyerId) {
+  return mutateWithCsrf('delete', `/business-buyers/${buyerId}/`)
+}
+
 export function registerBusinessBuyer(payload) {
   return postWithCsrf('/business-buyers/register/', payload)
 }

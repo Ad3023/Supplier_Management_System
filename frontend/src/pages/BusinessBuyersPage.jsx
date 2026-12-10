@@ -4,6 +4,7 @@ import BusinessBuyerTable from '../components/BusinessBuyerTable.jsx'
 import {
   getApiErrorMessage,
   getBusinessBuyers,
+  deleteBusinessBuyer,
   reviewBusinessBuyer,
   rotateBusinessBuyerKey,
 } from '../services/api.js'
@@ -46,22 +47,35 @@ export default function BusinessBuyersPage() {
   }, [page, statusFilter, search, refreshKey])
 
   async function performAction(buyer, action) {
+    if (action === 'delete') {
+      const confirmed = window.confirm(
+        `Permanently delete ${buyer.company_name} (${buyer.email}) and its linked buyer login account? This cannot be undone. Buyers with purchase orders cannot be deleted.`
+      )
+      if (!confirmed) return
+    }
+
     setBusyBuyer(buyer.id)
     setError('')
     setCredentialNotice(null)
     try {
-      const result = action === 'rotate'
-        ? await rotateBusinessBuyerKey(buyer.id)
-        : await reviewBusinessBuyer(buyer.id, action)
-      if (result.api_key) {
-        setCredentialNotice({
-          company: buyer.company_name,
-          key: result.api_key,
-          message: action === 'rotate'
-            ? 'The previous credential is now revoked.'
-            : 'This integration credential will not be shown again. An activation email was sent if the buyer still needed to create a web account.',
-        })
+      if (action === 'delete') {
+        await deleteBusinessBuyer(buyer.id)
+      } else {
+        const result = action === 'rotate'
+          ? await rotateBusinessBuyerKey(buyer.id)
+          : await reviewBusinessBuyer(buyer.id, action)
+
+        if (result.api_key) {
+          setCredentialNotice({
+            company: buyer.company_name,
+            key: result.api_key,
+            message: action === 'rotate'
+              ? 'The previous credential is now revoked.'
+              : 'This integration credential will not be shown again. An activation email was sent if the buyer still needed to create a web account.',
+          })
+        }
       }
+
       setLoading(true)
       setRefreshKey((current) => current + 1)
     } catch (requestError) {

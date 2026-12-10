@@ -56,6 +56,14 @@ export default function BusinessBuyerTable({ buyers, busyBuyer, onAction }) {
                       Rotate key
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="secondary-button compact-button"
+                    disabled={busyBuyer === buyer.id}
+                    onClick={() => onAction(buyer, 'delete')}
+                  >
+                    Delete
+                  </button>
                 </div>
               </td>
             </tr>
