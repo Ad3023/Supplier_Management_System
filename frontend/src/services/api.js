@@ -308,3 +308,13 @@ export function getApiErrorMessage(error) {
   }
   return error.message || 'The request could not be completed.'
 }
+
+
+export async function getAdminNotifications() {
+  const response = await apiClient.get('/admin-notifications/')
+  return response.data
+}
+
+export function markAdminNotificationRead(notificationId) {
+  return postWithCsrf(`/admin-notifications/${notificationId}/read/`, {})
+}

@@ -15,6 +15,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx'
 import InventoryPage from './pages/InventoryPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ModuleNoticePage from './pages/ModuleNoticePage.jsx'
+import NotificationsPage from './pages/NotificationsPage.jsx'
 import ProductsPage from './pages/ProductsPage.jsx'
 import PublicCatalogPage from './pages/PublicCatalogPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
@@ -63,6 +64,7 @@ const notReadyItems = navigationItems.filter(({ to }) => (
     '/purchase-orders',
     '/order-processing',
     '/delivery-tracking',
+    '/notifications',
   ].includes(to)
 ))
 
@@ -274,6 +276,10 @@ export default function App() {
         <Route path="purchase-orders" element={<SupplierOrdersPage />} />
         <Route path="order-processing" element={<SupplierOrdersPage title="Order processing" />} />
         <Route path="delivery-tracking" element={<SupplierOrdersPage title="Delivery tracking" />} />
+        <Route
+          path="notifications"
+          element={<ProtectedRoute adminOnly><NotificationsPage /></ProtectedRoute>}
+        />
         {notReadyItems.map(({ to, label, adminOnly }) => (
           <Route
             key={to}
