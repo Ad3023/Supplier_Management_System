@@ -2434,3 +2434,42 @@
   transform: none !important;
 }
 
+
+/* Business buyer navigation */
+.buyer-navigation {
+  align-items: center;
+  padding: 18px 22px;
+  margin-bottom: 28px;
+  background: #ffffff;
+  border: 1px solid #e4eaf3;
+  border-radius: 16px;
+  box-shadow: 0 5px 18px rgba(25, 45, 80, 0.05);
+}
+
+.buyer-navigation .buyer-brand h1 {
+  margin: 3px 0;
+  font-size: 22px;
+}
+
+.buyer-navigation .buyer-portal-actions {
+  align-items: center;
+}
+
+.buyer-navigation .buyer-portal-actions a,
+.buyer-navigation .buyer-portal-actions button {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .buyer-navigation .buyer-portal-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .buyer-navigation .buyer-portal-actions > * {
+    text-align: center;
+    justify-content: center;
+  }
+}

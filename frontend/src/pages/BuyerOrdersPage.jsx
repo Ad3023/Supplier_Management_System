@@ -146,17 +146,20 @@ export default function BuyerOrdersPage() {
 
   return (
     <main className="buyer-portal">
-      <header className="buyer-portal-header">
-        <div>
+      {/* Buyer navigation */}
+      <header className="buyer-portal-header buyer-navigation">
+        <div className="buyer-brand">
           <p className="eyebrow">BUSINESS BUYER</p>
-          <h1>Order history</h1>
-          <p>{buyer?.company_name} · {buyer?.email}</p>
+          <h1>Ethio Tech Market</h1>
+          <p>{buyer?.company_name} ? {buyer?.email}</p>
         </div>
-        <div className="buyer-portal-actions">
-          <Link className="secondary-button" to="/shop">Browse catalog</Link>
-          <Link className="secondary-button" to="/buyer/cart">View cart</Link>
+        <nav className="buyer-portal-actions" aria-label="Buyer navigation">
+          <Link className="secondary-button" to="/shop">Dashboard</Link>
+          <Link className="secondary-button" to="/shop">Shop</Link>
+          <Link className="secondary-button" to="/buyer/cart">My Cart</Link>
+          <Link className="secondary-button" to="/buyer/orders">Order History</Link>
           <button className="secondary-button" type="button" onClick={signOut}>Sign out</button>
-        </div>
+        </nav>
       </header>
 
       {location.state?.placedOrder && (
