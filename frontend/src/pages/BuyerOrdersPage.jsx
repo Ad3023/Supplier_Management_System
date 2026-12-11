@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   cancelBuyerOrder,
@@ -131,7 +131,7 @@ export default function BuyerOrdersPage() {
     }
   }
 
-  if (loading) return <main className="auth-screen"><p className="loading-message">Loading order history…</p></main>
+  if (loading) return <main className="auth-screen"><p className="loading-message">Loading order historyâ€¦</p></main>
   if (!authenticated) {
     return (
       <main className="auth-screen">
@@ -177,6 +177,7 @@ export default function BuyerOrdersPage() {
           <Link className="buyer-sidebar-link active" to="/buyer/orders">
             <span>?</span> Order History
           </Link>
+          <Link className="buyer-sidebar-link" to="/buyer/integration">API Integration</Link>
         </nav>
 
         <div className="buyer-sidebar-bottom">
@@ -217,7 +218,7 @@ export default function BuyerOrdersPage() {
               <div className="buyer-order-items">
                 {order.items.map((item, index) => (
                   <div key={`${item.sku}-${index}`}>
-                    <span>{item.product_name} ({item.sku}) · {item.quantity} units</span>
+                    <span>{item.product_name} ({item.sku}) Â· {item.quantity} units</span>
                     <span>{formatPrice(item.line_total, order.currency)}</span>
                   </div>
                 ))}
@@ -242,7 +243,7 @@ export default function BuyerOrdersPage() {
                       disabled={busyOrder === order.order_number}
                       onClick={() => payOrder(order)}
                     >
-                      {busyOrder === order.order_number ? 'Connecting to Chapa…' : 'Pay securely with Chapa'}
+                      {busyOrder === order.order_number ? 'Connecting to Chapaâ€¦' : 'Pay securely with Chapa'}
                     </button>
                     <button
                       className="secondary-button"
@@ -298,3 +299,4 @@ export default function BuyerOrdersPage() {
     </main>
   )
 }
+

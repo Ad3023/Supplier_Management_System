@@ -1,4 +1,4 @@
-
+﻿
 import axios from 'axios'
 
 const apiClient = axios.create({
@@ -240,6 +240,10 @@ export async function getBusinessBuyerSession() {
   return response.data.buyer
 }
 
+export function generateBuyerApiKey() {
+  return postWithCsrf('/buyer-auth/api-key/', {})
+}
+
 export function logoutBusinessBuyer() {
   return postWithCsrf('/buyer-auth/logout/', {})
 }
@@ -322,3 +326,4 @@ export async function getReportsAnalytics(params = {}) {
   const response = await apiClient.get('/reports/analytics/', { params })
   return response.data
 }
+

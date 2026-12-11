@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './context/useAuth.js'
 import DashboardPage from './pages/DashboardPage.jsx'
@@ -8,6 +8,7 @@ import BuyerAccountActivationPage from './pages/BuyerAccountActivationPage.jsx'
 import BuyerCartPage from './pages/BuyerCartPage.jsx'
 import BuyerLoginPage from './pages/BuyerLoginPage.jsx'
 import BuyerOrdersPage from './pages/BuyerOrdersPage.jsx'
+import BuyerApiIntegrationPage from './pages/BuyerApiIntegrationPage.jsx'
 import BusinessBuyersPage from './pages/BusinessBuyersPage.jsx'
 import PublicProductDetailPage from './pages/PublicProductDetailPage.jsx'
 import CategoriesPage from './pages/CategoriesPage.jsx'
@@ -101,7 +102,7 @@ function NavigationIcon({ dashboard = false }) {
   )
 }
 
-function LoadingScreen({ message = 'Checking your session…' }) {
+function LoadingScreen({ message = 'Checking your sessionâ€¦' }) {
   return <main className="auth-screen"><p className="loading-message">{message}</p></main>
 }
 
@@ -250,6 +251,7 @@ export default function App() {
       <Route path="/buyer/activate" element={<BuyerAccountActivationPage />} />
       <Route path="/buyer/cart" element={<BuyerCartPage />} />
       <Route path="/buyer/orders" element={<BuyerOrdersPage />} />
+      <Route path="/buyer/integration" element={<BuyerApiIntegrationPage />} />
       <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
       <Route path="/supplier/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
       <Route path="/register" element={<BusinessBuyerApplicationPage />} />
@@ -302,3 +304,5 @@ export default function App() {
     </Routes>
   )
 }
+
+

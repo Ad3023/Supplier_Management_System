@@ -1,4 +1,4 @@
-
+﻿
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
@@ -263,3 +263,66 @@ class BuyerAccountApiTests(APITestCase):
 
         supplier_cart = self.admin_client.get("/api/buyer/cart/")
         self.assertIn(supplier_cart.status_code, (401, 403))
+
+    def test_approved_buyer_can_generate_api_key(self):
+        buyer = self.create_buyer("API Key Buyer")
+        self.activate_buyer(buyer)
+        client = self.buyer_client(buyer)
+
+        response = client.post("/api/buyer-auth/api-key/", {}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data["api_key"].startswith("b2b_"))
+
+        buyer.refresh_from_db()
+        self.assertTrue(buyer.api_key_hash)
+        self.assertTrue(buyer.api_key_prefix)
+
+        integration = APIClient()
+        integration.credentials(
+            HTTP_X_BUYER_API_KEY=response.data["api_key"]
+        )
+        identity = integration.get("/api/buyer-integration/me/", secure=True)
+
+        self.assertEqual(identity.status_code, 200, identity.data)
+
+    def test_regenerating_api_key_invalidates_previous_key(self):
+        buyer = self.create_buyer("API Key Rotation Buyer")
+        self.activate_buyer(buyer)
+        client = self.buyer_client(buyer)
+
+        first = client.post("/api/buyer-auth/api-key/", {}, format="json")
+        self.assertEqual(first.status_code, 200, first.data)
+
+        second = client.post("/api/buyer-auth/api-key/", {}, format="json")
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertNotEqual(first.data["api_key"], second.data["api_key"])
+
+        old_client = APIClient()
+        old_client.credentials(
+            HTTP_X_BUYER_API_KEY=first.data["api_key"]
+        )
+        old_response = old_client.get("/api/buyer-integration/me/", secure=True)
+        self.assertIn(old_response.status_code, (401, 403))
+
+        new_client = APIClient()
+        new_client.credentials(
+            HTTP_X_BUYER_API_KEY=second.data["api_key"]
+        )
+        new_response = new_client.get("/api/buyer-integration/me/", secure=True)
+        self.assertEqual(new_response.status_code, 200, new_response.data)
+
+    def test_unauthenticated_and_pending_buyers_cannot_generate_api_keys(self):
+        anonymous = self.client.post(
+            "/api/buyer-auth/api-key/", {}, format="json"
+        )
+        self.assertIn(anonymous.status_code, (401, 403))
+
+        pending = self.create_buyer("Pending API Key Buyer")
+        pending_client = APIClient()
+        pending_response = pending_client.post(
+            "/api/buyer-auth/api-key/", {}, format="json"
+        )
+        self.assertIn(pending_response.status_code, (401, 403))
+
+

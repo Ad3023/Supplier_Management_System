@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import ProductImage from '../components/ProductImage.jsx'
 import {
@@ -119,7 +119,7 @@ export default function BuyerCartPage() {
     }
   }
 
-  if (loading) return <main className="auth-screen"><p className="loading-message">Loading buyer cart…</p></main>
+  if (loading) return <main className="auth-screen"><p className="loading-message">Loading buyer cartâ€¦</p></main>
   if (!authenticated) {
     return (
       <main className="auth-screen">
@@ -165,6 +165,7 @@ export default function BuyerCartPage() {
           <Link className="buyer-sidebar-link " to="/buyer/orders">
             <span>?</span> Order History
           </Link>
+          <Link className="buyer-sidebar-link" to="/buyer/integration">API Integration</Link>
         </nav>
 
         <div className="buyer-sidebar-bottom">
@@ -257,7 +258,7 @@ export default function BuyerCartPage() {
                 disabled={placingOrder}
                 onClick={placeOrder}
               >
-                {placingOrder ? 'Placing order…' : 'Place wholesale order'}
+                {placingOrder ? 'Placing orderâ€¦' : 'Place wholesale order'}
               </button>
             </div>
           </>
@@ -266,3 +267,4 @@ export default function BuyerCartPage() {
     </main>
   )
 }
+

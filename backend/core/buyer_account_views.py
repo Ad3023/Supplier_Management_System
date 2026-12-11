@@ -1,4 +1,4 @@
-import secrets
+﻿import secrets
 from decimal import Decimal
 
 from django.contrib.auth import authenticate, get_user_model, login, logout
@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .buyer_credentials import issue_buyer_api_key
 from .buyer_account_serializers import (
     BuyerAccountActivationSerializer,
     BuyerCartAddSerializer,
@@ -177,6 +178,45 @@ class BuyerCurrentUserView(APIView):
 
 
 @method_decorator(csrf_protect, name="dispatch")
+class BuyerGenerateAPIKeyView(APIView):
+    permission_classes = [IsAuthenticated, IsBusinessBuyer]
+
+    @transaction.atomic
+    def post(self, request):
+        buyer = BusinessBuyer.objects.select_for_update().get(
+            pk=request.user.business_buyer_account.pk
+        )
+
+        if buyer.status != BusinessBuyer.Status.APPROVED:
+            return Response(
+                {"detail": "Only approved buyers can generate API keys."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        api_key = issue_buyer_api_key(buyer)
+
+        buyer.save(
+            update_fields=[
+                "api_key_prefix",
+                "api_key_hash",
+                "api_key_last_rotated_at",
+            ]
+        )
+
+        return Response(
+            {
+                "api_key": api_key,
+                "detail": (
+                    "API key generated successfully. "
+                    "Copy and store it securely; it will not be shown again."
+                ),
+                "api_key_last_rotated_at": buyer.api_key_last_rotated_at,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+@method_decorator(csrf_protect, name="dispatch")
 class BuyerLogoutView(APIView):
     permission_classes = [IsAuthenticated, IsBusinessBuyer]
 
@@ -321,3 +361,4 @@ class BuyerCartItemDetailView(APIView):
             raise ValidationError({"detail": "This cart item does not exist."})
         item.delete()
         return Response(serialize_cart(cart, request))
+

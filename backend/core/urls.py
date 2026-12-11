@@ -1,4 +1,4 @@
-
+﻿
 from django.urls import path
 
 from .auth_views import (
@@ -44,6 +44,7 @@ from .buyer_account_views import (
     BuyerCartItemDetailView,
     BuyerCartView,
     BuyerCurrentUserView,
+    BuyerGenerateAPIKeyView,
     BuyerLoginView,
     BuyerLogoutView,
 )
@@ -240,6 +241,7 @@ urlpatterns = [
     path("buyer-auth/login/", BuyerLoginView.as_view(), name="buyer-login"),
     path("buyer-auth/logout/", BuyerLogoutView.as_view(), name="buyer-logout"),
     path("buyer-auth/me/", BuyerCurrentUserView.as_view(), name="buyer-current-user"),
+    path("buyer-auth/api-key/", BuyerGenerateAPIKeyView.as_view(), name="buyer-generate-api-key"),
     path("buyer/cart/", BuyerCartView.as_view(), name="buyer-cart"),
     path(
         "buyer/cart/items/<int:item_id>/",
@@ -291,3 +293,4 @@ urlpatterns = [
         name="chapa-webhook",
     ),
 ]
+
