@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Category, Inventory, Product
+from .models import Category, Inventory, Product, ProductColor
 from .storage import ProductImageStorage
 
 MAX_PRODUCT_IMAGE_SIZE = 5 * 1024 * 1024
@@ -28,6 +28,84 @@ class ProductImageField(serializers.ImageField):
         if getattr(data, "size", 0) > MAX_PRODUCT_IMAGE_SIZE:
             raise serializers.ValidationError("Product images must be 5 MB or smaller.")
         return super().to_internal_value(data)
+
+
+class ProductColorImageField(PublicProductImageField):
+    def to_internal_value(self, data):
+        if getattr(data, "size", 0) > MAX_PRODUCT_IMAGE_SIZE:
+            raise serializers.ValidationError("Color images must be 5 MB or smaller.")
+        return super(PublicProductImageField, self).to_internal_value(data)
+
+
+class ProductColorSerializer(serializers.ModelSerializer):
+    image = ProductColorImageField()
+
+    class Meta:
+        model = ProductColor
+        fields = ("id", "name", "image")
+        read_only_fields = ("id",)
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Color name cannot be blank.")
+
+        colors = ProductColor.objects.filter(
+            product=self.context["product"],
+            name__iexact=value,
+        )
+        if self.instance:
+            colors = colors.exclude(pk=self.instance.pk)
+        if colors.exists():
+            raise serializers.ValidationError(
+                "This color already exists for this product."
+            )
+        return value
+
+
+class SupplierProductColorSerializer(ProductColorSerializer):
+    wholesale_price = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0"),
+        required=False,
+        allow_null=True,
+    )
+    physical_stock = serializers.IntegerField(
+        min_value=0,
+        required=False,
+        allow_null=True,
+    )
+    reserved_stock = serializers.IntegerField(read_only=True)
+    available_stock = serializers.IntegerField(read_only=True)
+
+    class Meta(ProductColorSerializer.Meta):
+        fields = (
+            "id",
+            "name",
+            "sku",
+            "size",
+            "wholesale_price",
+            "physical_stock",
+            "reserved_stock",
+            "available_stock",
+            "image",
+        )
+
+    def validate(self, attrs):
+        physical_stock = attrs.get("physical_stock", self.instance.physical_stock if self.instance else None)
+        reserved_stock = self.instance.reserved_stock if self.instance else None
+        if physical_stock is None and reserved_stock:
+            raise serializers.ValidationError({
+                "physical_stock": "Cannot disable variant stock while units are reserved."
+            })
+        if physical_stock is not None and reserved_stock is None:
+            attrs["reserved_stock"] = 0
+        elif physical_stock is not None and reserved_stock is not None and reserved_stock > physical_stock:
+            raise serializers.ValidationError({
+                "physical_stock": "Stock cannot be lower than the number of reserved units."
+            })
+        return attrs
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -74,12 +152,17 @@ class PublicProductSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     is_available = serializers.SerializerMethodField()
     image = PublicProductImageField(read_only=True)
+    colors = ProductColorSerializer(many=True, read_only=True)
 
     class Meta:
         model = Product
         fields = (
             "id",
             "name",
+            "name_am",
+            "brand",
+            "tags",
+            "discount_price",
             "category",
             "category_name",
             "description",
@@ -87,6 +170,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
             "minimum_order_quantity",
             "is_available",
             "image",
+            "colors",
         )
         read_only_fields = fields
 
@@ -120,6 +204,10 @@ class ProductSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "name",
+            "name_am",
+            "brand",
+            "tags",
+            "discount_price",
             "sku",
             "category",
             "category_name",
@@ -166,6 +254,20 @@ class ProductSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        wholesale_price = attrs.get(
+            "wholesale_price",
+            getattr(self.instance, "wholesale_price", None),
+        )
+        discount_price = attrs.get(
+            "discount_price",
+            getattr(self.instance, "discount_price", None),
+        )
+        if discount_price is not None and wholesale_price is not None:
+            if discount_price <= 0 or discount_price >= wholesale_price:
+                raise serializers.ValidationError({
+                    "discount_price": "Discount price must be greater than zero and lower than the regular price."
+                })
+
         if self.instance and "initial_stock" in attrs:
             raise serializers.ValidationError(
                 {"initial_stock": "Initial stock can only be set when creating a product."}

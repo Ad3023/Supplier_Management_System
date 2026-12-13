@@ -29,6 +29,7 @@ from .buyer_accounts import (
     send_buyer_activation_email,
 )
 from .email_verification import EmailDeliveryError
+from .models import ProductColor
 from .models import (
     BusinessBuyer,
     BuyerCart,
@@ -217,6 +218,45 @@ class BuyerGenerateAPIKeyView(APIView):
 
 
 @method_decorator(csrf_protect, name="dispatch")
+class BuyerRevokeAPIKeyView(APIView):
+    permission_classes = [IsAuthenticated, IsBusinessBuyer]
+
+    @transaction.atomic
+    def post(self, request):
+        buyer = BusinessBuyer.objects.select_for_update().get(
+            pk=request.user.business_buyer_account.pk
+        )
+
+        if buyer.status != BusinessBuyer.Status.APPROVED:
+            return Response(
+                {"detail": "Only approved buyers can revoke API keys."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not buyer.api_key_prefix and not buyer.api_key_hash:
+            return Response(
+                {"detail": "No active API key exists."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        buyer.api_key_prefix = None
+        buyer.api_key_hash = ""
+
+        buyer.save(
+            update_fields=[
+                "api_key_prefix",
+                "api_key_hash",
+                "updated_at",
+            ]
+        )
+
+        return Response(
+            {"detail": "API key revoked successfully."},
+            status=status.HTTP_200_OK,
+        )
+
+
+@method_decorator(csrf_protect, name="dispatch")
 class BuyerLogoutView(APIView):
     permission_classes = [IsAuthenticated, IsBusinessBuyer]
 
@@ -244,7 +284,7 @@ def remove_unavailable_cart_items(cart):
 def serialize_cart(cart, request):
     items = list(public_cart_items(cart))
     subtotal = sum(
-        (item.product.wholesale_price * item.quantity for item in items),
+        (item.product.effective_price * item.quantity for item in items),
         Decimal("0.00"),
     )
     return {
@@ -289,6 +329,23 @@ class BuyerCartView(APIView):
         )
         if not product:
             raise ValidationError({"product_id": "This product is not available."})
+        color_id = serializer.validated_data.get("color_id")
+        color = None
+
+        if color_id is not None:
+            color = ProductColor.objects.filter(
+                pk=color_id,
+                product=product,
+            ).first()
+            if not color:
+                raise ValidationError({
+                    "color_id": "Choose a valid color for this product."
+                })
+        elif product.colors.exists():
+            raise ValidationError({
+                "color_id": "Please choose a product color."
+            })
+
         quantity = serializer.validated_data["quantity"]
         if quantity < product.minimum_order_quantity:
             raise ValidationError(
@@ -299,7 +356,7 @@ class BuyerCartView(APIView):
         cart = BuyerCart.objects.select_for_update().get(pk=cart.pk)
         item = (
             BuyerCartItem.objects.select_for_update()
-            .filter(cart=cart, product=product)
+            .filter(cart=cart, product=product, color=color)
             .first()
         )
         total_quantity = quantity + (item.quantity if item else 0)
@@ -314,6 +371,7 @@ class BuyerCartView(APIView):
             BuyerCartItem.objects.create(
                 cart=cart,
                 product=product,
+                color=color,
                 quantity=total_quantity,
             )
         return Response(serialize_cart(cart, request), status=status.HTTP_200_OK)

@@ -1,4 +1,4 @@
-﻿
+
 from django.urls import path
 
 from .auth_views import (
@@ -21,6 +21,8 @@ from .catalog_views import (
     PublicCategoryListView,
     PublicProductDetailView,
     PublicProductListView,
+    ProductColorListCreateView,
+    ProductColorDetailView,
     ProductDetailView,
     ProductListCreateView,
 )
@@ -29,6 +31,25 @@ from .catalog_import_views import (
     ProductImportPreviewView,
     ProductImportTemplateView,
 )
+from .buyer_api_order_views import (
+    BuyerAPIOrderListCreateView,
+    BuyerAPIOrderDetailView,
+    BuyerAPIOrderStatusView,
+    BuyerAPIOrderHistoryView,
+    BuyerAPIOrderDeliveryView,
+    BuyerAPIOrderCancelView,
+    BuyerAPIOrderPaymentInitializeView,
+    BuyerAPIOrderPaymentVerifyView,
+)
+from .buyer_api_views import (
+    BuyerAPIIdentityView,
+    BuyerAPICategoryListView,
+    BuyerAPIProductListView,
+    BuyerAPIProductDetailView,
+    BuyerAPICartView,
+    BuyerAPICartItemDetailView,
+)
+from .buyer_api_webhook_views import BuyerAPIWebhookConfigView
 from .buyer_views import (
     BuyerIntegrationIdentityView,
     BuyerRegistrationView,
@@ -45,6 +66,7 @@ from .buyer_account_views import (
     BuyerCartView,
     BuyerCurrentUserView,
     BuyerGenerateAPIKeyView,
+    BuyerRevokeAPIKeyView,
     BuyerLoginView,
     BuyerLogoutView,
 )
@@ -78,6 +100,15 @@ from .views import HealthCheckView
 
 
 urlpatterns = [
+    # External business buyer API (API-key authentication)
+    path("buyer-api/v1/me/", BuyerAPIIdentityView.as_view(), name="buyer-api-me"),
+    path("buyer-api/v1/categories/", BuyerAPICategoryListView.as_view(), name="buyer-api-categories"),
+    path("buyer-api/v1/products/", BuyerAPIProductListView.as_view(), name="buyer-api-products"),
+    path("buyer-api/v1/products/<int:pk>/", BuyerAPIProductDetailView.as_view(), name="buyer-api-product-detail"),
+    path("buyer-api/v1/cart/", BuyerAPICartView.as_view(), name="buyer-api-cart"),
+    path("buyer-api/v1/cart/items/<int:item_id>/", BuyerAPICartItemDetailView.as_view(), name="buyer-api-cart-item-detail"),
+    path("buyer-api/v1/webhook/", BuyerAPIWebhookConfigView.as_view(), name="buyer-api-webhook-config"),
+
     path("health/", HealthCheckView.as_view(), name="health"),
     path("auth/csrf/", csrf_cookie, name="auth-csrf"),
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
@@ -164,6 +195,8 @@ urlpatterns = [
         ProductBulkImportView.as_view(),
         name="product-bulk-import",
     ),
+    path("products/<int:product_pk>/colors/", ProductColorListCreateView.as_view(), name="product-color-list"),
+    path("products/<int:product_pk>/colors/<int:pk>/", ProductColorDetailView.as_view(), name="product-color-detail"),
     path("products/<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
     path("promotions/", PromotionListCreateView.as_view(), name="promotion-list"),
     path(
@@ -242,11 +275,54 @@ urlpatterns = [
     path("buyer-auth/logout/", BuyerLogoutView.as_view(), name="buyer-logout"),
     path("buyer-auth/me/", BuyerCurrentUserView.as_view(), name="buyer-current-user"),
     path("buyer-auth/api-key/", BuyerGenerateAPIKeyView.as_view(), name="buyer-generate-api-key"),
+    path(
+        "buyer-auth/api-key/revoke/",
+        BuyerRevokeAPIKeyView.as_view(),
+        name="buyer-revoke-api-key",
+    ),
     path("buyer/cart/", BuyerCartView.as_view(), name="buyer-cart"),
     path(
         "buyer/cart/items/<int:item_id>/",
         BuyerCartItemDetailView.as_view(),
         name="buyer-cart-item-detail",
+    ),
+
+    # External buyer API orders and payments
+    path("buyer-api/v1/orders/", BuyerAPIOrderListCreateView.as_view(), name="buyer-api-orders"),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/",
+        BuyerAPIOrderDetailView.as_view(),
+        name="buyer-api-order-detail",
+    ),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/status/",
+        BuyerAPIOrderStatusView.as_view(),
+        name="buyer-api-order-status",
+    ),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/history/",
+        BuyerAPIOrderHistoryView.as_view(),
+        name="buyer-api-order-history",
+    ),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/delivery/",
+        BuyerAPIOrderDeliveryView.as_view(),
+        name="buyer-api-order-delivery",
+    ),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/cancel/",
+        BuyerAPIOrderCancelView.as_view(),
+        name="buyer-api-order-cancel",
+    ),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/payment/initialize/",
+        BuyerAPIOrderPaymentInitializeView.as_view(),
+        name="buyer-api-order-payment-initialize",
+    ),
+    path(
+        "buyer-api/v1/orders/<uuid:order_number>/payment/verify/",
+        BuyerAPIOrderPaymentVerifyView.as_view(),
+        name="buyer-api-order-payment-verify",
     ),
 
     # Reports and analytics
@@ -293,4 +369,6 @@ urlpatterns = [
         name="chapa-webhook",
     ),
 ]
+
+
 

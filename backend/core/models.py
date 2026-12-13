@@ -1,5 +1,6 @@
-
 import uuid
+
+from django.core.validators import MinValueValidator
 
 from django.conf import settings
 from django.db import models
@@ -80,6 +81,8 @@ class BusinessBuyer(models.Model):
     )
     api_key_hash = models.CharField(max_length=128, blank=True)
     api_key_last_rotated_at = models.DateTimeField(null=True, blank=True)
+    webhook_url = models.URLField(blank=True, max_length=500)
+    webhook_secret_nonce = models.CharField(max_length=64, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -163,6 +166,13 @@ class BuyerCartItem(models.Model):
         on_delete=models.CASCADE,
         related_name="buyer_cart_items",
     )
+    color = models.ForeignKey(
+        "ProductColor",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="buyer_cart_items",
+    )
     quantity = models.PositiveIntegerField()
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -170,7 +180,13 @@ class BuyerCartItem(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["cart", "product"],
-                name="core_buyer_cart_item_unique_product",
+                condition=Q(color__isnull=True),
+                name="core_cart_item_unique_no_color",
+            ),
+            models.UniqueConstraint(
+                fields=["cart", "product", "color"],
+                condition=Q(color__isnull=False),
+                name="core_cart_item_unique_color",
             ),
             models.CheckConstraint(
                 condition=Q(quantity__gte=1),
@@ -247,6 +263,16 @@ class Product(models.Model):
         INACTIVE = "inactive", "Inactive"
 
     name = models.CharField(max_length=255)
+    name_am = models.CharField(max_length=255, blank=True)
+    brand = models.CharField(max_length=150, blank=True)
+    tags = models.CharField(max_length=500, blank=True)
+    discount_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+    )
     sku = models.CharField(max_length=64)
     category = models.ForeignKey(
         Category,
@@ -254,8 +280,15 @@ class Product(models.Model):
         related_name="products",
     )
     description = models.TextField(blank=True)
-    wholesale_price = models.DecimalField(max_digits=12, decimal_places=2)
-    minimum_order_quantity = models.PositiveIntegerField(default=1)
+    wholesale_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(0)],
+    )
+    minimum_order_quantity = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1)],
+    )
     image = models.ImageField(
         upload_to="products/",
         storage=ProductImageStorage(),
@@ -284,10 +317,95 @@ class Product(models.Model):
         ordering = ["name", "id"]
         constraints = [
             models.UniqueConstraint(Lower("sku"), name="core_product_sku_ci_unique"),
+            models.CheckConstraint(
+                condition=Q(wholesale_price__gte=0),
+                name="core_product_wholesale_price_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=Q(minimum_order_quantity__gte=1),
+                name="core_product_minimum_quantity_positive",
+            ),
         ]
+
+    @property
+    def effective_price(self):
+        """Return the buyer price, applying a valid discount when available."""
+        if self.discount_price is not None:
+            return self.discount_price
+        return self.wholesale_price
 
     def __str__(self):
         return f"{self.name} ({self.sku})"
+
+
+class ProductColor(models.Model):
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="colors",
+    )
+    name = models.CharField(max_length=50)
+    sku = models.CharField(max_length=64, blank=True)
+    size = models.CharField(max_length=50, blank=True)
+    wholesale_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    physical_stock = models.PositiveIntegerField(null=True, blank=True)
+    reserved_stock = models.PositiveIntegerField(null=True, blank=True)
+    image = models.ImageField(
+        upload_to="product-colors/",
+        storage=ProductImageStorage(),
+        max_length=500,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                "product",
+                name="core_product_color_name_ci_unique",
+            ),
+            models.UniqueConstraint(
+                Lower("sku"),
+                "product",
+                condition=~Q(sku=""),
+                name="core_color_sku_ci_unique",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(physical_stock__isnull=True)
+                        & Q(reserved_stock__isnull=True)
+                        | (
+                            Q(physical_stock__isnull=False)
+                            & Q(reserved_stock__lte=F("physical_stock"))
+                        )
+                ),
+                name="core_color_reserved_lte_stock",
+            ),
+        ]
+
+    @property
+    def effective_price(self):
+        return self.wholesale_price or self.product.effective_price
+
+    @property
+    def available_stock(self):
+        if self.physical_stock is not None:
+            return self.physical_stock - (self.reserved_stock or 0)
+        try:
+            return self.product.inventory.available_stock
+        except Inventory.DoesNotExist:
+            return 0
+
+    def __str__(self):
+        return f"{self.product.name} - {self.name}"
 
 
 class Promotion(models.Model):
@@ -356,6 +474,7 @@ class WholesaleOrder(models.Model):
         PROCESSING = "processing", "Processing"
         SHIPPED = "shipped", "Shipped"
         DELIVERED = "delivered", "Delivered"
+        REJECTED = "rejected", "Rejected"
         CANCELLED = "cancelled", "Cancelled"
 
     class PaymentStatus(models.TextChoices):
@@ -371,6 +490,12 @@ class WholesaleOrder(models.Model):
         related_name="wholesale_orders",
     )
     buyer_company_name = models.CharField(max_length=255)
+    buyer_reference = models.UUIDField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="The order UUID from the buyer's system for idempotency."
+    )
     status = models.CharField(
         max_length=24,
         choices=Status.choices,
@@ -393,6 +518,12 @@ class WholesaleOrder(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["buyer", "buyer_reference"],
+                name="core_unique_buyer_reference",
+            ),
+        ]
 
     def __str__(self):
         return f"Order {self.order_number}"
@@ -414,7 +545,23 @@ class WholesaleOrderItem(models.Model):
     product_name = models.CharField(max_length=255)
     sku = models.CharField(max_length=64)
     category_name = models.CharField(max_length=100)
+    color = models.ForeignKey(
+        ProductColor,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_items",
+    )
+    color_name = models.CharField(max_length=50, blank=True)
+    variant_sku = models.CharField(max_length=64, blank=True)
+    buyer_product_id = models.CharField(
+        max_length=64,
+        blank=True,
+        help_text="The product ID from the buyer's system for cross-reference."
+    )
     quantity = models.PositiveIntegerField()
+    shipped_quantity = models.PositiveIntegerField(default=0)
+    delivered_quantity = models.PositiveIntegerField(default=0)
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
     line_total = models.DecimalField(max_digits=24, decimal_places=2)
 
@@ -424,6 +571,62 @@ class WholesaleOrderItem(models.Model):
                 condition=Q(quantity__gte=1),
                 name="core_wholesale_order_item_quantity_positive",
             ),
+        ]
+
+
+class WholesaleOrderStatusHistory(models.Model):
+    order = models.ForeignKey(
+        WholesaleOrder,
+        on_delete=models.CASCADE,
+        related_name="status_history",
+    )
+    from_status = models.CharField(max_length=24, blank=True)
+    to_status = models.CharField(max_length=24)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="changed_wholesale_order_statuses",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+class BuyerWebhookEvent(models.Model):
+    class EventType(models.TextChoices):
+        APPROVED = "order.approved", "Order approved"
+        SHIPPED = "order.shipped", "Order shipped"
+        DELIVERED = "order.delivered", "Order delivered"
+        REJECTED = "order.rejected", "Order rejected"
+
+    event_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    buyer = models.ForeignKey(
+        BusinessBuyer,
+        on_delete=models.CASCADE,
+        related_name="webhook_events",
+    )
+    order = models.ForeignKey(
+        WholesaleOrder,
+        on_delete=models.CASCADE,
+        related_name="webhook_events",
+    )
+    event_type = models.CharField(max_length=32, choices=EventType.choices)
+    target_url = models.URLField(blank=True, max_length=500)
+    signing_nonce = models.CharField(max_length=64, blank=True)
+    payload = models.JSONField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.TextField(blank=True)
+    next_attempt_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["delivered_at", "next_attempt_at"]),
         ]
 
 

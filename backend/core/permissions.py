@@ -69,3 +69,17 @@ class IsBusinessBuyer(BasePermission):
         except BusinessBuyer.DoesNotExist:
             return False
         return buyer.status == BusinessBuyer.Status.APPROVED
+
+
+
+class IsBuyerAPIKey(BasePermission):
+    message = "A valid approved buyer API key is required."
+
+    def has_permission(self, request, view):
+        buyer = request.auth
+        return bool(
+            isinstance(buyer, BusinessBuyer)
+            and buyer.status == BusinessBuyer.Status.APPROVED
+            and request.user
+            and request.user.is_authenticated
+        )

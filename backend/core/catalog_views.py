@@ -10,11 +10,13 @@ from rest_framework.permissions import SAFE_METHODS, AllowAny
 
 from .catalog_serializers import (
     CategorySerializer,
+    ProductColorSerializer,
     ProductSerializer,
     PublicCategorySerializer,
     PublicProductSerializer,
+    SupplierProductColorSerializer,
 )
-from .models import Category, Product
+from .models import Category, Product, ProductColor
 from .permissions import IsSupplierAdmin, IsSupplierMember
 
 
@@ -111,6 +113,56 @@ class CategoryDetailView(generics.RetrieveUpdateDestroyAPIView):
             raise ValidationError(
                 {"detail": "A category cannot be deleted while products use it."}
             )
+
+
+class ProductColorListCreateView(generics.ListCreateAPIView):
+    serializer_class = SupplierProductColorSerializer
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+    permission_classes = [IsSupplierAdmin]
+
+    def get_product(self):
+        return generics.get_object_or_404(Product, pk=self.kwargs["product_pk"])
+
+    def get_queryset(self):
+        return ProductColor.objects.filter(product_id=self.kwargs["product_pk"])
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["product"] = self.get_product()
+        return context
+
+    def perform_create(self, serializer):
+        serializer.save(product=self.get_product())
+
+
+class ProductColorDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = SupplierProductColorSerializer
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+    permission_classes = [IsSupplierAdmin]
+
+    def get_queryset(self):
+        return ProductColor.objects.filter(product_id=self.kwargs["product_pk"])
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["product"] = generics.get_object_or_404(
+            Product, pk=self.kwargs["product_pk"]
+        )
+        return context
+
+    def perform_update(self, serializer):
+        color = serializer.instance
+        old_image_name = color.image.name if color.image else ""
+        image_storage = color.image.storage
+        updated_color = serializer.save()
+        if old_image_name and old_image_name != updated_color.image.name:
+            image_storage.delete(old_image_name)
+
+    def perform_destroy(self, instance):
+        image = instance.image
+        instance.delete()
+        if image:
+            image.delete(save=False)
 
 
 class ProductListCreateView(generics.ListCreateAPIView):

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .catalog_serializers import PublicProductSerializer
+from .catalog_serializers import ProductColorSerializer, PublicProductSerializer
 from .models import BuyerCartItem
 
 
@@ -21,6 +21,7 @@ class BuyerLoginSerializer(serializers.Serializer):
 class BuyerCartAddSerializer(serializers.Serializer):
     product_id = serializers.IntegerField(min_value=1)
     quantity = serializers.IntegerField(min_value=1)
+    color_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
 
 
 class BuyerCartQuantitySerializer(serializers.Serializer):
@@ -29,12 +30,13 @@ class BuyerCartQuantitySerializer(serializers.Serializer):
 
 class BuyerCartItemSerializer(serializers.ModelSerializer):
     product = PublicProductSerializer(read_only=True)
+    color = ProductColorSerializer(read_only=True)
     line_total = serializers.SerializerMethodField()
 
     class Meta:
         model = BuyerCartItem
-        fields = ("id", "product", "quantity", "line_total")
+        fields = ("id", "product", "color", "quantity", "line_total")
         read_only_fields = fields
 
     def get_line_total(self, item):
-        return f"{item.product.wholesale_price * item.quantity:.2f}"
+        return f"{item.product.effective_price * item.quantity:.2f}"
