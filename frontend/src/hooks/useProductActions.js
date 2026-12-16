@@ -4,6 +4,9 @@ import {
   deleteProduct,
   getApiErrorMessage,
   updateProduct,
+  createProductColor,
+  updateProductColor,
+  deleteProductColor,
 } from '../services/api.js'
 
 export default function useProductActions(categories, onChanged) {
@@ -34,14 +37,39 @@ export default function useProductActions(categories, onChanged) {
     setFormMode('edit')
   }
 
-  async function saveProduct(payload) {
-    if (formMode === 'create') {
-      await createProduct(payload)
-      setSuccess('Product created.')
-    } else {
-      await updateProduct(editingProduct.id, payload)
-      setSuccess('Product updated.')
+  async function saveProduct(payload, colorChanges = {}) {
+    const savedProduct = formMode === 'create'
+      ? await createProduct(payload)
+      : await updateProduct(editingProduct.id, payload)
+
+    const productId = savedProduct?.id || editingProduct?.id
+    if (!productId) {
+      throw new Error('The product was saved, but its ID was not returned.')
     }
+
+    const { colors = [], removedColorIds = [] } = colorChanges
+
+    for (const colorId of removedColorIds) {
+      await deleteProductColor(productId, colorId)
+    }
+
+    for (const color of colors) {
+      const colorPayload = new FormData()
+      colorPayload.append('name', color.name.trim())
+      if (color.imageFile) {
+        colorPayload.append('image', color.imageFile)
+      }
+
+      if (color.id) {
+        if (color.changed) {
+          await updateProductColor(productId, color.id, colorPayload)
+        }
+      } else {
+        await createProductColor(productId, colorPayload)
+      }
+    }
+
+    setSuccess(formMode === 'create' ? 'Product created.' : 'Product updated.')
     setFormMode('')
     setEditingProduct(null)
     setSelectedProduct(null)

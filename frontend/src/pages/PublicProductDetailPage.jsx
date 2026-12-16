@@ -24,6 +24,7 @@ export default function PublicProductDetailPage() {
   })
   const [cartError, setCartError] = useState('')
   const [adding, setAdding] = useState(false)
+  const [selectedColorId, setSelectedColorId] = useState('')
 
   useEffect(() => {
     let active = true
@@ -47,14 +48,29 @@ export default function PublicProductDetailPage() {
     }
   }, [id])
 
+  useEffect(() => {
+    setSelectedColorId('')
+  }, [id])
+
   const loading = productState.id !== id
   const product = loading ? null : productState.product
   const error = loading ? '' : productState.error
+  const colors = product?.colors || []
+  const selectedColor = colors.find(
+    (color) => String(color.id) === selectedColorId,
+  )
+  const displayedImage = selectedColor?.image || product?.image
 
   async function addToCart() {
+    if (colors.length > 0 && !selectedColor) {
+      setCartError('Please choose a product color.')
+      return
+    }
+
     const item = {
       product_id: product.id,
       quantity: product.minimum_order_quantity,
+      ...(selectedColor ? { color_id: selectedColor.id } : {}),
     }
     setCartError('')
     setAdding(true)
@@ -95,8 +111,9 @@ export default function PublicProductDetailPage() {
         {!loading && product && (
           <article className="public-product-detail-page">
             <ProductImage
-              imageUrl={product.image}
-              alt={product.name}
+              key={displayedImage || product.name}
+              imageUrl={displayedImage}
+              alt={`${product.name}${selectedColor ? ` - ${selectedColor.name}` : ''}`}
               className="public-product-detail-image"
               placeholderClassName="public-product-detail-image public-product-image-empty"
             />
@@ -106,6 +123,34 @@ export default function PublicProductDetailPage() {
               <p className="public-product-full-description">
                 {product.description || 'Product details available on request.'}
               </p>
+              {colors.length > 0 && (
+                <section className="public-product-colors">
+                  <h3>Choose a color</h3>
+                  <div className="public-product-color-options">
+                    {colors.map((color) => (
+                      <button
+                        key={color.id}
+                        type="button"
+                        className={`public-product-color-option ${
+                          selectedColorId === String(color.id) ? 'selected' : ''
+                        }`}
+                        onClick={() => {
+                          setSelectedColorId(String(color.id))
+                          setCartError('')
+                        }}
+                        aria-pressed={selectedColorId === String(color.id)}
+                      >
+                        <img src={color.image} alt="" />
+                        <span>{color.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {!selectedColor && (
+                    <small>Please select a color before adding to cart.</small>
+                  )}
+                </section>
+              )}
+
               <p className="public-product-price">{formatPrice(product.wholesale_price)}</p>
               <p><strong>Minimum order quantity:</strong> {product.minimum_order_quantity}</p>
               <p>
@@ -119,7 +164,7 @@ export default function PublicProductDetailPage() {
                 <button
                   type="button"
                   className="primary-button"
-                  disabled={!product.is_available || adding}
+                  disabled={!product.is_available || adding || (colors.length > 0 && !selectedColor)}
                   onClick={addToCart}
                 >
                   {adding ? 'Adding to cart…' : product.is_available ? 'Add MOQ to cart' : 'Unavailable'}

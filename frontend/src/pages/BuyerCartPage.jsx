@@ -193,13 +193,18 @@ export default function BuyerCartPage() {
                     <tr key={item.id}>
                       <td className="product-cell">
                         <ProductImage
-                          imageUrl={item.product.image}
-                          alt={item.product.name}
+                          imageUrl={item.color?.image || item.product.image}
+                          alt={`${item.product.name}${item.color?.name ? ` - ${item.color.name}` : ''}`}
                           className="product-thumbnail"
                           placeholderClassName="product-thumbnail product-thumbnail-empty"
                         />
                         <span>
                           <strong>{item.product.name}</strong>
+                          {item.color?.name && (
+                            <small className="product-subtext">
+                              Color: {item.color.name}
+                            </small>
+                          )}
                           <small className="product-subtext">{item.product.category_name}</small>
                         </span>
                       </td>

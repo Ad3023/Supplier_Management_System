@@ -168,6 +168,23 @@ export function updateProduct(productId, payload) {
   return mutateWithCsrf('patch', `/products/${productId}/`, payload)
 }
 
+export async function getProductColors(productId) {
+  const response = await apiClient.get(`/products/${productId}/colors/`)
+  return response.data
+}
+
+export function createProductColor(productId, payload) {
+  return postWithCsrf(`/products/${productId}/colors/`, payload)
+}
+
+export function updateProductColor(productId, colorId, payload) {
+  return mutateWithCsrf('patch', `/products/${productId}/colors/${colorId}/`, payload)
+}
+
+export function deleteProductColor(productId, colorId) {
+  return mutateWithCsrf('delete', `/products/${productId}/colors/${colorId}/`)
+}
+
 export function deleteProduct(productId) {
   return mutateWithCsrf('delete', `/products/${productId}/`)
 }

@@ -210,7 +210,11 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
               <div className="supplier-order-items">
                 {order.items.map((item, index) => (
                   <div key={`${item.sku}-${index}`}>
-                    <span>{item.product_name} ({item.sku}) · {item.quantity} × {formatPrice(item.unit_price, order.currency)}</span>
+                    <span>
+                      {item.product_name} ({item.sku})
+                      {item.color_name && ` ? Color: ${item.color_name}`}
+                      {' ? '}{item.quantity} ? {formatPrice(item.unit_price, order.currency)}
+                    </span>
                     <strong>{formatPrice(item.line_total, order.currency)}</strong>
                   </div>
                 ))}

@@ -218,7 +218,11 @@ export default function BuyerOrdersPage() {
               <div className="buyer-order-items">
                 {order.items.map((item, index) => (
                   <div key={`${item.sku}-${index}`}>
-                    <span>{item.product_name} ({item.sku}) Â· {item.quantity} units</span>
+                    <span>
+                      {item.product_name} ({item.sku})
+                      {item.color_name && ` ? Color: ${item.color_name}`}
+                      {' ? '}{item.quantity} units
+                    </span>
                     <span>{formatPrice(item.line_total, order.currency)}</span>
                   </div>
                 ))}
