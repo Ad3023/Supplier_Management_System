@@ -155,6 +155,7 @@ def place_order_from_cart(buyer):
     colors_by_id = {color.pk: color for color in colors}
     subtotal = Decimal("0.00")
     required_by_product = {}
+    reserved_by_product = {}
     for item in cart_items:
         product = products_by_id[item.product_id]
         color = colors_by_id.get(item.color_id)
@@ -239,10 +240,10 @@ def place_order_from_cart(buyer):
             color.reserved_stock = (color.reserved_stock or 0) + item.quantity
             color.save(update_fields=["reserved_stock", "updated_at"])
         else:
-            required_by_product[product.pk] = (
-                required_by_product.get(product.pk, 0) + item.quantity
+            reserved_by_product[product.pk] = (
+                reserved_by_product.get(product.pk, 0) + item.quantity
             )
-    for product_id, quantity in required_by_product.items():
+    for product_id, quantity in reserved_by_product.items():
         inventory = inventory_by_product[product_id]
         inventory.reserved_stock += quantity
         inventory.save(update_fields=["reserved_stock", "updated_at"])

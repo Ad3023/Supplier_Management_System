@@ -1,3 +1,4 @@
+
 """
 Django settings for the Supplier Management System.
 
@@ -29,6 +30,7 @@ def env_list(name, default):
 
 DEBUG = env_bool("DJANGO_DEBUG", True)
 CLOUDINARY_URL = os.getenv("CLOUDINARY_URL", "").strip()
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG:
@@ -36,34 +38,46 @@ if not SECRET_KEY:
     SECRET_KEY = get_random_secret_key()
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "[::1]"])
-FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:5173").rstrip("/")
+
+FRONTEND_BASE_URL = os.getenv(
+    "FRONTEND_BASE_URL",
+    "http://localhost:5173",
+).rstrip("/")
+
 default_frontend_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     FRONTEND_BASE_URL,
 ]
+
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
     default_frontend_origins,
 )
+
 CSRF_COOKIE_SAMESITE = os.getenv(
     "CSRF_COOKIE_SAMESITE",
     "Lax" if DEBUG else "None",
 )
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
+
 SESSION_COOKIE_SAMESITE = os.getenv(
     "SESSION_COOKIE_SAMESITE",
     "Lax" if DEBUG else "None",
 )
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
+
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@supplier.local")
+
 CHAPA_SECRET_KEY = os.getenv("CHAPA_SECRET_KEY", "").strip()
 CHAPA_WEBHOOK_SECRET = os.getenv("CHAPA_WEBHOOK_SECRET", "").strip()
 CHAPA_CALLBACK_URL = os.getenv("CHAPA_CALLBACK_URL", "").strip()
+
 CHAPA_RETURN_URL = os.getenv(
     "CHAPA_RETURN_URL",
     f"{FRONTEND_BASE_URL}/buyer/orders",
 ).strip()
+
 CHAPA_TIMEOUT = int(os.getenv("CHAPA_TIMEOUT", "10"))
 PASSWORD_RESET_TIMEOUT = int(os.getenv("PASSWORD_RESET_TIMEOUT", "3600"))
 
@@ -119,6 +133,7 @@ if render_hostname and render_hostname not in ALLOWED_HOSTS:
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = not DEBUG
+
 SECURE_HSTS_SECONDS = int(
     os.getenv("DJANGO_SECURE_HSTS_SECONDS", "31536000" if not DEBUG else "0")
 )
@@ -149,8 +164,10 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
 if not DEBUG and not CLOUDINARY_URL:
     raise ImproperlyConfigured("CLOUDINARY_URL must be set when DEBUG is disabled.")
+
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -159,8 +176,10 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
+
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 EMAIL_BACKEND = os.getenv(
@@ -193,5 +212,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "password_reset_request": "5/hour",
         "password_reset_confirm": "10/hour",
+        "buyer_api": "120/hour",
+        "buyer_api_orders": "120/hour",
     },
 }
