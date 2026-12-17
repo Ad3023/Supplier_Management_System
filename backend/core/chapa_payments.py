@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 import hashlib
 import hmac
 import json
@@ -225,7 +225,7 @@ def initialize_chapa_payment(order_number, buyer):
             "callback_url": settings.CHAPA_CALLBACK_URL,
             "return_url": _return_url(order),
             "customization": {
-                "title": "Wholesale order payment",
+                "title": "B2B Order Pay",
                 "description": f"Order {order.order_number}",
             },
         }
@@ -415,3 +415,4 @@ def valid_chapa_webhook_signature(raw_body, headers):
         )
         or hmac.compare_digest(headers.get("chapa-signature", ""), secret_signature)
     )
+
