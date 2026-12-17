@@ -1,3 +1,4 @@
+import logging
 import hashlib
 import hmac
 import json
@@ -17,6 +18,7 @@ from .models import WholesaleOrder, WholesalePayment
 from .order_services import cancel_unpaid_order
 
 CHAPA_API_URL = "https://api.chapa.co/v1/transaction"
+logger = logging.getLogger(__name__)
 
 
 class ChapaAPIError(Exception):
@@ -38,54 +40,131 @@ def chapa_api_request(method, path, payload=None):
         raise ChapaAPIError("Chapa payment credentials are not configured.")
 
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Authorization": f"Bearer {settings.CHAPA_SECRET_KEY}"}
+    headers = {
+        "Authorization": f"Bearer {settings.CHAPA_SECRET_KEY}",
+        "Accept": "application/json",
+    }
+
     if body is not None:
         headers["Content-Type"] = "application/json"
-    request = Request(f"{CHAPA_API_URL}/{path.lstrip('/')}", data=body, headers=headers, method=method)
+
+    request = Request(
+        f"{CHAPA_API_URL}/{path.lstrip('/')}",
+        data=body,
+        headers=headers,
+        method=method,
+    )
 
     try:
         with urlopen(request, timeout=settings.CHAPA_TIMEOUT) as response:
             raw_response = response.read(1_000_001)
+
     except HTTPError as exc:
-        if method == "GET" and path.startswith("verify/") and exc.code == 404:
-            try:
-                error_data = json.loads(exc.read())
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                error_data = {}
-            if (
-                isinstance(error_data, dict)
-                and error_data.get("message") == "Payment not paid yet"
-            ):
-                raise ChapaPendingPayment from exc
-        raise ChapaAPIError("Chapa rejected the payment request.") from exc
+        try:
+            error_body = exc.read(100_000).decode("utf-8", errors="replace")
+            error_data = json.loads(error_body)
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+            error_data = {}
+
+        if (
+            method == "GET"
+            and path.startswith("verify/")
+            and exc.code == 404
+            and isinstance(error_data, dict)
+            and error_data.get("message") == "Payment not paid yet"
+        ):
+            raise ChapaPendingPayment from exc
+
+        provider_message = ""
+        if isinstance(error_data, dict):
+            provider_message = str(
+                error_data.get("message")
+                or error_data.get("error")
+                or error_data.get("status")
+                or "No error message returned"
+            )
+
+        logger.error(
+            "Chapa HTTP error: method=%s path=%s status=%s message=%s",
+            method,
+            path,
+            exc.code,
+            provider_message[:300],
+        )
+
+        raise ChapaAPIError(
+            f"Chapa rejected the request (HTTP {exc.code}). "
+            "Check the supplier backend logs for details."
+        ) from exc
+
     except (TimeoutError, URLError) as exc:
+        logger.exception(
+            "Could not connect to Chapa: method=%s path=%s",
+            method,
+            path,
+        )
         raise ChapaAPIError("Could not reach Chapa. Please try again.") from exc
 
+    except OSError as exc:
+        logger.exception(
+            "Chapa network error: method=%s path=%s",
+            method,
+            path,
+        )
+        raise ChapaAPIError(
+            "A network error occurred while contacting Chapa."
+        ) from exc
+
     if len(raw_response) > 1_000_000:
+        logger.error("Chapa returned an unexpectedly large response.")
         raise ChapaAPIError("Chapa returned an unexpectedly large response.")
+
     try:
         response_data = json.loads(raw_response)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        logger.error(
+            "Chapa returned invalid JSON: method=%s path=%s",
+            method,
+            path,
+        )
         raise ChapaAPIError("Chapa returned an invalid response.") from exc
-    if not isinstance(response_data, dict):
-        raise ChapaAPIError("Chapa returned an invalid response.")
-    return response_data
 
+    if not isinstance(response_data, dict):
+        logger.error("Chapa returned a response that was not a JSON object.")
+        raise ChapaAPIError("Chapa returned an invalid response.")
+
+    return response_data
 
 def _checkout_url(response_data):
     data = response_data.get("data")
     checkout_url = data.get("checkout_url") if isinstance(data, dict) else None
+
     if response_data.get("status") != "success" or not isinstance(checkout_url, str):
-        raise ChapaAPIError("Chapa could not create a checkout session.")
+        provider_message = str(
+            response_data.get("message")
+            or response_data.get("error")
+            or "No checkout URL returned"
+        )
+        logger.error(
+            "Chapa checkout initialization failed: status=%s message=%s",
+            response_data.get("status"),
+            provider_message[:300],
+        )
+        raise ChapaAPIError(
+            "Chapa could not create a checkout session. "
+            "Check the supplier backend logs."
+        )
+
     parsed = urlsplit(checkout_url)
     if (
         parsed.scheme != "https"
         or parsed.hostname != "checkout.chapa.co"
         or not parsed.path.startswith("/checkout/payment/")
     ):
+        logger.error("Chapa returned an invalid checkout URL.")
         raise ChapaAPIError("Chapa returned an invalid checkout link.")
-    return checkout_url
 
+    return checkout_url
 
 def _return_url(order):
     parts = urlsplit(settings.CHAPA_RETURN_URL)
