@@ -542,7 +542,7 @@ def reject_unpaid_order(order_number, *, changed_by=None):
 
 def _release_order_reservations(order):
     items = list(
-        WholesaleOrderItem.objects.select_for_update()
+        WholesaleOrderItem.objects.select_for_update(of=('self',))
         .filter(order=order)
         .select_related("color")
         .order_by("product_id", "color_id")
@@ -592,7 +592,7 @@ def _release_order_reservations(order):
 @transaction.atomic
 def ship_order_inventory(order):
     items = list(
-        WholesaleOrderItem.objects.select_for_update()
+        WholesaleOrderItem.objects.select_for_update(of=('self',))
         .filter(order=order)
         .select_related("color")
         .order_by("product_id", "color_id")
