@@ -229,7 +229,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
           type="button"
           className="primary-button"
           disabled={busyOrder === order.order_number}
-          onClick={() => generateQrLabels(order)}
+          onClick={() => handleQrAction(order)}
         >
           {busyOrder === order.order_number
             ? 'Generating QR labels...'
@@ -244,11 +244,11 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
           type="button"
           className="secondary-button"
           disabled={busyOrder === order.order_number}
-          onClick={() => generateQrLabels(order)}
+          onClick={() => handleQrAction(order)}
         >
           {busyOrder === order.order_number
             ? 'Generating QR labels...'
-            : 'Reprint QR Labels'}
+            : 'Download QR'}
         </button>
       )
     }
@@ -566,4 +566,6 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     </section>
   )
 }
+
+
 
