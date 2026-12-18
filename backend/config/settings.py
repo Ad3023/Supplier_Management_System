@@ -16,6 +16,13 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+# Encryption key used to securely store and recover delivery QR tokens.
+# Keep this key stable. Never regenerate it while encrypted tokens exist.
+QR_TOKEN_ENCRYPTION_KEY = os.getenv(
+    "QR_TOKEN_ENCRYPTION_KEY",
+    ""
+).strip()
+
 
 def env_bool(name, default=False):
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}

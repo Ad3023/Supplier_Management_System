@@ -352,6 +352,13 @@ export function shipSupplierOrderWithQr(orderNumber) {
   )
 }
 
+export async function getSupplierOrderDeliveryQr(orderNumber) {
+  const response = await apiClient.get(
+    `/orders/${encodeURIComponent(orderNumber)}/delivery-qr/`
+  )
+  return response.data
+}
+
 export async function getBuyerDeliveryQr(token) {
   const response = await apiClient.get(
     `/buyer/delivery/${encodeURIComponent(token)}/`

@@ -2,6 +2,10 @@
 import hashlib
 import secrets
 
+from cryptography.fernet import Fernet, InvalidToken
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
 from django.db import transaction
 from django.db.models import F
 from django.shortcuts import get_object_or_404
@@ -39,45 +43,115 @@ from .chapa_payments import cancel_order_with_chapa
 from .permissions import IsBusinessBuyer, IsSupplierMember
 
 
+
 # ============================================================
 # QR TOKEN HELPERS
 # ============================================================
 
 def hash_delivery_token(token):
-    """
-    Store only the SHA-256 hash of the delivery token.
-    The original token is returned only when generating a QR label.
-    """
+    """Return the SHA-256 hash used to look up a delivery token."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def create_delivery_labels(item):
-    """
-    Create replacement QR labels for units that have not yet
-    been confirmed by the buyer.
+def get_delivery_token_cipher():
+    """Return the Fernet cipher used to encrypt and recover QR tokens."""
+    key = settings.QR_TOKEN_ENCRYPTION_KEY
 
-    Previously confirmed unit numbers are never reissued.
+    if not key:
+        raise ImproperlyConfigured(
+            "QR_TOKEN_ENCRYPTION_KEY must be configured before "
+            "generating or restoring delivery QR labels."
+        )
+
+    try:
+        return Fernet(key.encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise ImproperlyConfigured(
+            "QR_TOKEN_ENCRYPTION_KEY is invalid. "
+            "Configure a valid Fernet key."
+        ) from exc
+
+
+def encrypt_delivery_token(token):
+    """Encrypt a QR token for future restoration and reprinting."""
+    return get_delivery_token_cipher().encrypt(
+        token.encode("utf-8")
+    ).decode("utf-8")
+
+
+def decrypt_delivery_token(encrypted_token):
+    """Recover the original QR token from its encrypted database value."""
+    try:
+        return get_delivery_token_cipher().decrypt(
+            encrypted_token.encode("utf-8")
+        ).decode("utf-8")
+    except (InvalidToken, UnicodeDecodeError, ValueError):
+        return None
+
+
+def get_delivery_labels(item, create_missing=False):
     """
-    confirmed_unit_numbers = set(
+    Restore existing active QR labels or create missing labels when requested.
+
+    Existing active tokens are reused.
+    Confirmed units are never reissued.
+    Legacy tokens without encrypted values are preserved, not replaced.
+    """
+    delivery_tokens = list(
         WholesaleOrderDeliveryToken.objects.filter(
             item=item,
-            used_at__isnull=False,
-        ).values_list("unit_number", flat=True)
+        ).order_by("unit_number", "id")
     )
 
+    confirmed_unit_numbers = {
+        token.unit_number
+        for token in delivery_tokens
+        if token.used_at is not None
+    }
+
+    active_tokens_by_unit = {}
+
+    for delivery_token in delivery_tokens:
+        if (
+            delivery_token.used_at is None
+            and delivery_token.revoked_at is None
+        ):
+            active_tokens_by_unit.setdefault(
+                delivery_token.unit_number,
+                delivery_token,
+            )
+
     labels = []
+    unrecoverable_legacy_labels = 0
 
     for unit_number in range(1, item.shipped_quantity + 1):
         if unit_number in confirmed_unit_numbers:
             continue
 
-        token = secrets.token_urlsafe(32)
+        existing_token = active_tokens_by_unit.get(unit_number)
 
-        WholesaleOrderDeliveryToken.objects.create(
-            item=item,
-            unit_number=unit_number,
-            token_hash=hash_delivery_token(token),
-        )
+        if existing_token is not None:
+            if not existing_token.encrypted_token:
+                unrecoverable_legacy_labels += 1
+                continue
+
+            token = decrypt_delivery_token(existing_token.encrypted_token)
+
+            if token is None:
+                unrecoverable_legacy_labels += 1
+                continue
+
+        elif create_missing:
+            token = secrets.token_urlsafe(32)
+
+            WholesaleOrderDeliveryToken.objects.create(
+                item=item,
+                unit_number=unit_number,
+                token_hash=hash_delivery_token(token),
+                encrypted_token=encrypt_delivery_token(token),
+            )
+        else:
+            continue
 
         labels.append({
             "unit_number": unit_number,
@@ -87,7 +161,7 @@ def create_delivery_labels(item):
             "token": token,
         })
 
-    return labels
+    return labels, unrecoverable_legacy_labels
 
 
 # ============================================================
@@ -271,6 +345,7 @@ class SupplierOrderDetailView(APIView):
         )
 
 
+
 # ============================================================
 # SUPPLIER SHIPMENT WITH QR CODES
 # ============================================================
@@ -303,8 +378,7 @@ class SupplierOrderShipWithQRView(APIView):
             })
 
         if order.status == WholesaleOrder.Status.PROCESSING:
-
-            # Deduct inventory exactly once.
+            # Deduct inventory exactly once on the first shipment.
             ship_order_inventory(order)
 
             items = list(
@@ -321,12 +395,8 @@ class SupplierOrderShipWithQRView(APIView):
 
             for item in items:
                 item.shipped_quantity = item.quantity
+                item.save(update_fields=["shipped_quantity"])
 
-                item.save(
-                    update_fields=["shipped_quantity"]
-                )
-
-            # Record the shipment history before changing status.
             record_order_status_change(
                 order,
                 WholesaleOrder.Status.SHIPPED,
@@ -334,20 +404,15 @@ class SupplierOrderShipWithQRView(APIView):
             )
 
             order.status = WholesaleOrder.Status.SHIPPED
+            order.save(update_fields=["status", "updated_at"])
 
-            order.save(
-                update_fields=["status", "updated_at"]
-            )
-
-            # Notify the buyer's webhook.
             queue_buyer_order_event(
                 order,
                 BuyerWebhookEvent.EventType.SHIPPED,
             )
 
         else:
-            # Reprint/reissue only:
-            # do not deduct inventory or change shipment status.
+            # Reprinting does not deduct inventory or repeat shipment events.
             items = list(
                 WholesaleOrderItem.objects
                 .select_for_update()
@@ -360,31 +425,78 @@ class SupplierOrderShipWithQRView(APIView):
                     "items": "This order has no items."
                 })
 
-        # Revoke all outstanding labels before generating replacements.
-        now = timezone.now()
-
-        for item in items:
-            WholesaleOrderDeliveryToken.objects.filter(
-                item=item,
-                used_at__isnull=True,
-                revoked_at__isnull=True,
-            ).update(
-                revoked_at=now
-            )
-
         labels = []
+        unrecoverable_legacy_labels = 0
 
         for item in items:
-            labels.extend(
-                create_delivery_labels(item)
+            item_labels, legacy_count = get_delivery_labels(
+                item,
+                create_missing=True,
             )
+            labels.extend(item_labels)
+            unrecoverable_legacy_labels += legacy_count
 
-        return Response({
+        response_data = {
             "detail": "Shipment QR labels generated successfully.",
             "order_number": str(order.order_number),
             "status": order.status,
             "labels": labels,
-        })
+            "unrecoverable_legacy_labels": unrecoverable_legacy_labels,
+        }
+
+        if unrecoverable_legacy_labels:
+            response_data["warning"] = (
+                "Some older QR labels cannot be restored because "
+                "their original tokens were not encrypted. "
+                "Those existing QR codes have not been revoked."
+            )
+
+        return Response(response_data)
+
+
+class SupplierOrderDeliveryQRView(APIView):
+    """Restore existing QR labels for a shipped order without changing them."""
+    permission_classes = [IsSupplierMember]
+
+    def get(self, request, order_number):
+        order = get_object_or_404(
+            WholesaleOrder.objects.select_related("buyer"),
+            order_number=order_number,
+            status=WholesaleOrder.Status.SHIPPED,
+        )
+
+        items = list(
+            WholesaleOrderItem.objects
+            .filter(order=order)
+            .order_by("pk")
+        )
+
+        labels = []
+        unrecoverable_legacy_labels = 0
+
+        for item in items:
+            item_labels, legacy_count = get_delivery_labels(
+                item,
+                create_missing=False,
+            )
+            labels.extend(item_labels)
+            unrecoverable_legacy_labels += legacy_count
+
+        response_data = {
+            "order_number": str(order.order_number),
+            "status": order.status,
+            "labels": labels,
+            "unrecoverable_legacy_labels": unrecoverable_legacy_labels,
+        }
+
+        if unrecoverable_legacy_labels:
+            response_data["warning"] = (
+                "Some older QR labels cannot be restored because "
+                "their original tokens were not encrypted. "
+                "Those existing QR codes have not been revoked."
+            )
+
+        return Response(response_data)
 
 
 # ============================================================

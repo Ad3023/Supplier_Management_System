@@ -1,4 +1,4 @@
-
+﻿
 from django.urls import path
 
 from .auth_views import (
@@ -81,6 +81,7 @@ from .order_views import (
     SupplierOrderDetailView,
     SupplierOrderListView,
     SupplierOrderShipWithQRView,
+    SupplierOrderDeliveryQRView,
     BuyerDeliveryQRPreviewView,
     BuyerDeliveryQRConfirmView,
 )
@@ -335,6 +336,11 @@ urlpatterns = [
         "orders/<uuid:order_number>/ship-with-qr/",
         SupplierOrderShipWithQRView.as_view(),
         name="supplier-order-ship-with-qr",
+    ),
+    path(
+        "orders/<uuid:order_number>/delivery-qr/",
+        SupplierOrderDeliveryQRView.as_view(),
+        name="supplier-order-delivery-qr",
     ),
     path(
         "buyer/delivery/<str:token>/",

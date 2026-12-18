@@ -582,6 +582,7 @@ class WholesaleOrderDeliveryToken(models.Model):
     )
     unit_number = models.PositiveIntegerField()
     token_hash = models.CharField(max_length=64, unique=True)
+    encrypted_token = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     used_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

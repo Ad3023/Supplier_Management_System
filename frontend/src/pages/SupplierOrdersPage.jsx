@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf'
 import {
   getApiErrorMessage,
   getSupplierOrders,
+  getSupplierOrderDeliveryQr,
   shipSupplierOrderWithQr,
   updateSupplierOrder,
 } from '../services/api.js'
@@ -52,6 +53,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [qrLabels, setQrLabels] = useState({})
+  const [qrWarnings, setQrWarnings] = useState({})
 
   useEffect(() => {
     let active = true
@@ -63,7 +65,42 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       .then((result) => {
         if (!active) return
 
-        setOrders(result.results || [])
+        const loadedOrders = result.results || []
+        setOrders(loadedOrders)
+
+        const shippedOrders = loadedOrders.filter(
+          (order) => order.status === 'shipped'
+        )
+
+        Promise.all(
+          shippedOrders.map(async (order) => {
+            try {
+              const qrResult = await getSupplierOrderDeliveryQr(
+                order.order_number
+              )
+
+              if (!active) return
+
+              setQrLabels((current) => ({
+                ...current,
+                [order.order_number]: qrResult.labels || [],
+              }))
+
+              const legacyCount = Number(
+                qrResult.unrecoverable_legacy_labels || 0
+              )
+
+              setQrWarnings((current) => ({
+                ...current,
+                [order.order_number]: legacyCount > 0
+                  ? `${legacyCount} older QR label(s) cannot be restored because their original tokens were not encrypted. Previously printed labels remain valid.`
+                  : '',
+              }))
+            } catch (qrError) {
+              // Keep the order list available if QR restoration fails.
+            }
+          })
+        )
         setPageInfo({
           count: result.count || 0,
           next: result.next,
@@ -113,14 +150,6 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   }
 
   async function generateQrLabels(order) {
-    const isReprint = order.status === 'shipped'
-
-    if (isReprint && !window.confirm(
-      'Reprinting will invalidate previously printed unused QR labels. Already confirmed units will remain confirmed. Continue?'
-    )) {
-      return
-    }
-
     setError('')
     setBusyOrder(order.order_number)
 
@@ -130,6 +159,14 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       setQrLabels((current) => ({
         ...current,
         [order.order_number]: result.labels || [],
+      }))
+
+      const legacyCount = Number(result.unrecoverable_legacy_labels || 0)
+      setQrWarnings((current) => ({
+        ...current,
+        [order.order_number]: legacyCount > 0
+          ? `${legacyCount} older QR label(s) cannot be restored because their original tokens were not encrypted. Previously printed labels remain valid.`
+          : '',
       }))
 
       setLoading(true)
@@ -415,6 +452,12 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
 
                 {fulfillmentAction(order)}
               </div>
+
+              {qrWarnings[order.order_number] && (
+                <p className="form-message error" role="alert">
+                  {qrWarnings[order.order_number]}
+                </p>
+              )}
 
               {qrLabels[order.order_number]?.length > 0 && (
                 <div className="supplier-qr-section">
