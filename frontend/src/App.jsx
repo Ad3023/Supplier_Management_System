@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './context/useAuth.js'
 import DashboardPage from './pages/DashboardPage.jsx'
@@ -8,6 +8,7 @@ import BuyerAccountActivationPage from './pages/BuyerAccountActivationPage.jsx'
 import BuyerCartPage from './pages/BuyerCartPage.jsx'
 import BuyerLoginPage from './pages/BuyerLoginPage.jsx'
 import BuyerOrdersPage from './pages/BuyerOrdersPage.jsx'
+import BuyerDeliveryQRPage from './pages/BuyerDeliveryQRPage.jsx'
 import BuyerApiIntegrationPage from './pages/BuyerApiIntegrationPage.jsx'
 import BusinessBuyersPage from './pages/BusinessBuyersPage.jsx'
 import PublicProductDetailPage from './pages/PublicProductDetailPage.jsx'
@@ -251,6 +252,7 @@ export default function App() {
       <Route path="/buyer/activate" element={<BuyerAccountActivationPage />} />
       <Route path="/buyer/cart" element={<BuyerCartPage />} />
       <Route path="/buyer/orders" element={<BuyerOrdersPage />} />
+      <Route path="/buyer/delivery/:token" element={<BuyerDeliveryQRPage />} />
       <Route path="/buyer/integration" element={<BuyerApiIntegrationPage />} />
       <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
       <Route path="/supplier/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
@@ -304,5 +306,3 @@ export default function App() {
     </Routes>
   )
 }
-
-

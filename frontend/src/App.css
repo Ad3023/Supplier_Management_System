@@ -3323,3 +3323,113 @@ table {
 
 
 /* ===== End Phase 1 ===== */
+
+/* Supplier product QR labels */
+.supplier-qr-section {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid var(--border-color, #dce3ec);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.supplier-qr-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.supplier-qr-heading h4 {
+  margin: 0 0 6px;
+}
+
+.supplier-qr-heading p {
+  margin: 0;
+  color: #64748b;
+}
+
+.supplier-qr-label-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.supplier-qr-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 16px;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #172033;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.supplier-qr-label svg {
+  width: 144px;
+  height: 144px;
+  max-width: 100%;
+}
+
+.supplier-qr-label strong {
+  margin-top: 5px;
+}
+
+.supplier-qr-label small {
+  font-size: 11px;
+}
+
+.supplier-delivery-progress {
+  font-weight: 700;
+  color: #15803d;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .supplier-qr-section,
+  .supplier-qr-section * {
+    visibility: visible !important;
+  }
+
+  .supplier-qr-section {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    padding: 10mm;
+    border: none;
+    background: #fff;
+  }
+
+  .supplier-qr-label-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8mm;
+  }
+
+  .supplier-qr-label {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 6mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+}

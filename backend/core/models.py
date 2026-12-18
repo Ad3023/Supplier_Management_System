@@ -574,6 +574,38 @@ class WholesaleOrderItem(models.Model):
         ]
 
 
+class WholesaleOrderDeliveryToken(models.Model):
+    item = models.ForeignKey(
+        WholesaleOrderItem,
+        on_delete=models.CASCADE,
+        related_name="delivery_tokens",
+    )
+    unit_number = models.PositiveIntegerField()
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="confirmed_order_deliveries",
+    )
+
+    class Meta:
+        ordering = ["item_id", "unit_number", "id"]
+        indexes = [
+            models.Index(
+                fields=["item", "used_at", "revoked_at"],
+                name="core_delivery_token_state_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Delivery QR for item {self.item_id}, unit {self.unit_number}"
+
+
 class WholesaleOrderStatusHistory(models.Model):
     order = models.ForeignKey(
         WholesaleOrder,

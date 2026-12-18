@@ -1,8 +1,9 @@
-
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
+import QRCode from 'react-qr-code'
 import {
   getApiErrorMessage,
   getSupplierOrders,
+  shipSupplierOrderWithQr,
   updateSupplierOrder,
 } from '../services/api.js'
 
@@ -44,11 +45,11 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     previous: null,
   })
   const [statusFilter, setStatusFilter] = useState('')
-  const [tracking, setTracking] = useState({})
   const [loading, setLoading] = useState(true)
   const [busyOrder, setBusyOrder] = useState(null)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [qrLabels, setQrLabels] = useState({})
 
   useEffect(() => {
     let active = true
@@ -109,6 +110,35 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     await updateOrder(order, { status: 'cancelled' })
   }
 
+  async function generateQrLabels(order) {
+    const isReprint = order.status === 'shipped'
+
+    if (isReprint && !window.confirm(
+      'Reprinting will invalidate previously printed unused QR labels. Already confirmed units will remain confirmed. Continue?'
+    )) {
+      return
+    }
+
+    setError('')
+    setBusyOrder(order.order_number)
+
+    try {
+      const result = await shipSupplierOrderWithQr(order.order_number)
+
+      setQrLabels((current) => ({
+        ...current,
+        [order.order_number]: result.labels || [],
+      }))
+
+      setLoading(true)
+      setRefreshKey((current) => current + 1)
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    } finally {
+      setBusyOrder(null)
+    }
+  }
+
   function fulfillmentAction(order) {
     if (order.status === 'awaiting_payment') {
       return (
@@ -137,58 +167,17 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     }
 
     if (order.status === 'processing') {
-      const current = tracking[order.order_number] || {
-        carrier: order.tracking_carrier || '',
-        number: order.tracking_number || '',
-      }
-
       return (
-        <div className="supplier-tracking-form">
-          <label>
-            Carrier
-            <input
-              value={current.carrier}
-              onChange={(event) => setTracking((values) => ({
-                ...values,
-                [order.order_number]: {
-                  ...current,
-                  carrier: event.target.value,
-                },
-              }))}
-            />
-          </label>
-
-          <label>
-            Tracking number
-            <input
-              value={current.number}
-              onChange={(event) => setTracking((values) => ({
-                ...values,
-                [order.order_number]: {
-                  ...current,
-                  number: event.target.value,
-                },
-              }))}
-              required
-            />
-          </label>
-
-          <button
-            type="button"
-            className="primary-button"
-            disabled={
-              busyOrder === order.order_number ||
-              !current.number.trim()
-            }
-            onClick={() => updateOrder(order, {
-              status: 'shipped',
-              tracking_carrier: current.carrier,
-              tracking_number: current.number,
-            })}
-          >
-            Mark shipped
-          </button>
-        </div>
+        <button
+          type="button"
+          className="primary-button"
+          disabled={busyOrder === order.order_number}
+          onClick={() => generateQrLabels(order)}
+        >
+          {busyOrder === order.order_number
+            ? 'Generating QR labels...'
+            : 'Generate QR & Ship'}
+        </button>
       )
     }
 
@@ -196,16 +185,22 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       return (
         <button
           type="button"
-          className="primary-button"
+          className="secondary-button"
           disabled={busyOrder === order.order_number}
-          onClick={() => updateOrder(order, { status: 'delivered' })}
+          onClick={() => generateQrLabels(order)}
         >
-          Mark delivered
+          {busyOrder === order.order_number
+            ? 'Generating QR labels...'
+            : 'Reprint QR Labels'}
         </button>
       )
     }
 
     return null
+  }
+
+  function printLabels() {
+    window.print()
   }
 
   return (
@@ -215,7 +210,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
           <h2>{title}</h2>
           <p>
             Review buyer orders, product photos, payment state,
-            reserved stock, and fulfillment tracking.
+            delivery progress, and QR shipment labels.
           </p>
         </div>
 
@@ -255,7 +250,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
 
       {loading ? (
         <p className="empty-state" role="status">
-          Loading orders…
+          Loading orders...
         </p>
       ) : orders.length === 0 ? (
         <p className="empty-state">
@@ -326,6 +321,12 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                       {item.variant_sku && (
                         <p>Variant SKU: {item.variant_sku}</p>
                       )}
+
+                      {order.status === 'shipped' || order.status === 'delivered' ? (
+                        <p className="supplier-delivery-progress">
+                          Delivered: {item.delivered_quantity ?? 0} / {item.shipped_quantity ?? 0}
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="supplier-order-product-quantity">
@@ -362,21 +363,58 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                   </span>
                 )}
 
-                {order.tracking_number && (
-                  <span>
-                    Tracking: {order.tracking_carrier}{' '}
-                    {order.tracking_number}
-                  </span>
-                )}
-
                 {fulfillmentAction(order)}
               </div>
+
+              {qrLabels[order.order_number]?.length > 0 && (
+                <div className="supplier-qr-section">
+                  <div className="supplier-qr-heading">
+                    <div>
+                      <h4>Product QR labels</h4>
+                      <p>
+                        {qrLabels[order.order_number].length} labels generated.
+                        Print and attach each label to its matching product unit.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="primary-button no-print"
+                      onClick={printLabels}
+                    >
+                      Print QR Labels
+                    </button>
+                  </div>
+
+                  <div className="supplier-qr-label-grid">
+                    {qrLabels[order.order_number].map((label) => {
+                      const qrUrl =
+                        `${window.location.origin}/buyer/delivery/${encodeURIComponent(label.token)}`
+
+                      return (
+                        <article
+                          className="supplier-qr-label"
+                          key={`${order.order_number}-${label.token}`}
+                        >
+                          <QRCode value={qrUrl} size={144} />
+
+                          <strong>{label.product_name}</strong>
+                          <span>SKU: {label.sku || 'N/A'}</span>
+                          {label.color && <span>Color: {label.color}</span>}
+                          <span>Unit {label.unit_number}</span>
+                          <small>Order: {order.order_number}</small>
+                        </article>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </article>
           ))}
         </div>
       )}
 
-      <div className="pagination-controls">
+      <div className="pagination-controls no-print">
         <button
           type="button"
           className="secondary-button"

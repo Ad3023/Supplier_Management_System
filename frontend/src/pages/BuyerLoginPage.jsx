@@ -22,7 +22,7 @@ export default function BuyerLoginPage() {
       await loginBusinessBuyer(values)
       const pendingCartProduct = location.state?.pendingCartProduct
       if (pendingCartProduct) await addBuyerCartItem(pendingCartProduct)
-      navigate('/buyer/cart', { replace: true })
+      navigate(location.state?.from || '/buyer/cart', { replace: true })
     } catch (requestError) {
       setError(getApiErrorMessage(requestError))
     } finally {
@@ -58,7 +58,7 @@ export default function BuyerLoginPage() {
           onChange={(event) => setValues({ ...values, password: event.target.value })}
         />
         <button className="primary-button" type="submit" disabled={submitting}>
-          {submitting ? 'Signing in…' : 'Sign in'}
+          {submitting ? 'Signing inâ€¦' : 'Sign in'}
         </button>
       </form>
     </AuthLayout>

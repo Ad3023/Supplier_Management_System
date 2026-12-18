@@ -344,3 +344,24 @@ export async function getReportsAnalytics(params = {}) {
   return response.data
 }
 
+// QR delivery confirmation
+export function shipSupplierOrderWithQr(orderNumber) {
+  return postWithCsrf(
+    `/orders/${encodeURIComponent(orderNumber)}/ship-with-qr/`,
+    {}
+  )
+}
+
+export async function getBuyerDeliveryQr(token) {
+  const response = await apiClient.get(
+    `/buyer/delivery/${encodeURIComponent(token)}/`
+  )
+  return response.data
+}
+
+export function confirmBuyerDeliveryQr(token) {
+  return postWithCsrf(
+    `/buyer/delivery/${encodeURIComponent(token)}/confirm/`,
+    {}
+  )
+}

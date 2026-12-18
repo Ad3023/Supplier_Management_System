@@ -80,6 +80,9 @@ from .order_views import (
     BuyerOrderListCreateView,
     SupplierOrderDetailView,
     SupplierOrderListView,
+    SupplierOrderShipWithQRView,
+    BuyerDeliveryQRPreviewView,
+    BuyerDeliveryQRConfirmView,
 )
 from .payment_views import (
     BuyerOrderPaymentInitializeView,
@@ -328,6 +331,21 @@ urlpatterns = [
     # Reports and analytics
     path("reports/analytics/", ReportsAnalyticsView.as_view(), name="reports-analytics"),
 
+    path(
+        "orders/<uuid:order_number>/ship-with-qr/",
+        SupplierOrderShipWithQRView.as_view(),
+        name="supplier-order-ship-with-qr",
+    ),
+    path(
+        "buyer/delivery/<str:token>/",
+        BuyerDeliveryQRPreviewView.as_view(),
+        name="buyer-delivery-qr-preview",
+    ),
+    path(
+        "buyer/delivery/<str:token>/confirm/",
+        BuyerDeliveryQRConfirmView.as_view(),
+        name="buyer-delivery-qr-confirm",
+    ),
     # Orders
     path("orders/", SupplierOrderListView.as_view(), name="supplier-order-list"),
     path(
@@ -369,6 +387,3 @@ urlpatterns = [
         name="chapa-webhook",
     ),
 ]
-
-
-

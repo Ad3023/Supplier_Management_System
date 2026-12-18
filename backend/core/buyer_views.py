@@ -88,7 +88,6 @@ def build_buyer_activation_url(buyer, token):
     })
 
     frontend_url = settings.FRONTEND_BASE_URL.rstrip("/")
-
     return f"{frontend_url}/buyer/activate?{query}"
 
 

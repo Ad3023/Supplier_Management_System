@@ -211,33 +211,38 @@ class SupplierWholesaleOrderUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
         choices=(
             WholesaleOrder.Status.PROCESSING,
-            WholesaleOrder.Status.SHIPPED,
-            WholesaleOrder.Status.DELIVERED,
             WholesaleOrder.Status.CANCELLED,
         ),
         required=False,
     )
-    tracking_carrier = serializers.CharField(max_length=100, required=False)
-    tracking_number = serializers.CharField(max_length=120, required=False)
+
+    tracking_carrier = serializers.CharField(
+        max_length=100,
+        required=False,
+    )
+
+    tracking_number = serializers.CharField(
+        max_length=120,
+        required=False,
+    )
 
     def to_internal_value(self, data):
         unknown_fields = set(data) - set(self.fields)
+
         if unknown_fields:
-            raise serializers.ValidationError(
-                {
-                    field: "Unknown order field."
-                    for field in sorted(unknown_fields)
-                }
-            )
+            raise serializers.ValidationError({
+                field: "Unknown order field."
+                for field in sorted(unknown_fields)
+            })
+
         return super().to_internal_value(data)
 
     def validate(self, attrs):
         if not attrs:
-            raise serializers.ValidationError(
-                {
-                    "non_field_errors": (
-                        "Provide a fulfillment status or tracking detail."
-                    )
-                }
-            )
+            raise serializers.ValidationError({
+                "non_field_errors": (
+                    "Provide a fulfillment status or tracking detail."
+                )
+            })
+
         return attrs
