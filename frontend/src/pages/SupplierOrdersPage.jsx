@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import QRCode from 'react-qr-code'
 import html2canvas from 'html2canvas'
@@ -409,7 +408,7 @@ export default function SupplierOrdersPage({
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
-        format: [100, 150],
+        format: [70, 100],
       })
 
       for (
@@ -427,16 +426,16 @@ export default function SupplierOrdersPage({
         )
 
         if (index > 0) {
-          pdf.addPage([100, 150], 'portrait')
+          pdf.addPage([70, 100], 'portrait')
         }
 
         pdf.addImage(
           canvas.toDataURL('image/png'),
           'PNG',
-          4,
-          4,
-          92,
-          142
+          2,
+          2,
+          66,
+          96
         )
       }
 
@@ -523,7 +522,7 @@ export default function SupplierOrdersPage({
                   <h3>{order.buyer_company_name}</h3>
 
                   <p>
-                    {order.buyer_email} Â·{' '}
+                    {order.buyer_email} Ã‚Â·{' '}
                     {new Date(
                       order.created_at
                     ).toLocaleString()}
@@ -704,6 +703,53 @@ export default function SupplierOrdersPage({
                       (label) => {
                         const qrUrl =
                           `${window.location.origin}/buyer/delivery/${encodeURIComponent(label.token)}`
+                        const normalize = (value) =>
+                          String(value || '').trim().toLowerCase()
+
+                        const labelSku = normalize(label.sku)
+                        const labelName = normalize(label.product_name)
+                        const labelColor = normalize(label.color)
+
+                        const matchingItem = [...(order.items || [])]
+                          .filter((item) => {
+                            const skuMatch =
+                              labelSku &&
+                              [item.sku, item.variant_sku].some(
+                                (sku) => normalize(sku) === labelSku
+                              )
+
+                            const nameMatch =
+                              labelName &&
+                              normalize(item.product_name) === labelName
+
+                            return skuMatch || nameMatch
+                          })
+                          .sort((a, b) => {
+                            const score = (item) => {
+                              let value = 0
+
+                              if (
+                                labelSku &&
+                                [item.sku, item.variant_sku].some(
+                                  (sku) => normalize(sku) === labelSku
+                                )
+                              ) value += 4
+
+                              if (
+                                labelName &&
+                                normalize(item.product_name) === labelName
+                              ) value += 2
+
+                              if (
+                                labelColor &&
+                                normalize(item.color_name) === labelColor
+                              ) value += 3
+
+                              return value
+                            }
+
+                            return score(b) - score(a)
+                          })[0]
 
                         return (
                           <article
@@ -720,6 +766,13 @@ export default function SupplierOrdersPage({
   {order.buyer_company_name || 'Buyer'}
 </strong>
 
+                            {matchingItem?.product_image && (
+                              <img
+                                className="supplier-qr-product-photo"
+                                src={matchingItem.product_image}
+                                alt={label.product_name || 'Ordered product'}
+                              />
+                            )}
                             <span>
                               Product: {label.product_name}
                             </span>

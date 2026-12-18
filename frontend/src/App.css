@@ -3353,7 +3353,7 @@ table {
 
 .supplier-qr-label-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 16px;
 }
 
@@ -3363,15 +3363,18 @@ table {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 9px;
-  width: 100%;
-  min-height: 360px;
-  padding: 20px;
+  gap: 2mm;
+  width: 70mm;
+  height: 100mm;
+  min-height: 100mm;
+  max-width: 100%;
+  padding: 4mm;
   border: 1px dashed #64748b;
-  border-radius: 12px;
+  border-radius: 3mm;
   background: #fff;
   color: #172033;
   text-align: center;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
@@ -3379,46 +3382,55 @@ table {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 1mm;
   width: 100%;
-  padding-bottom: 10px;
-  border-bottom: 2px solid #172033;
+  padding-bottom: 2mm;
+  border-bottom: 1px solid #172033;
 }
 
 .supplier-qr-brand strong {
-  font-size: 17px;
-  letter-spacing: 0.5px;
+  font-size: 8pt;
+  letter-spacing: 0.3px;
 }
 
 .supplier-qr-brand span {
-  font-size: 10px;
+  font-size: 6.5pt;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
 }
 
 .supplier-qr-buyer {
-  margin-top: 5px;
-  font-size: 15px;
+  margin-top: 1mm;
+  font-size: 8pt;
+}
+
+.supplier-qr-product-photo {
+  display: block;
+  width: 18mm;
+  height: 18mm;
+  object-fit: contain;
+  border: 1px solid #e2e8f0;
+  border-radius: 2mm;
+  background: #fff;
 }
 
 .supplier-qr-label > span {
-  font-size: 13px;
+  font-size: 7pt;
   font-weight: 500;
 }
 
 .supplier-qr-label svg {
   display: block;
-  width: 190px;
-  height: 190px;
+  width: 36mm;
+  height: 36mm;
   max-width: 100%;
-  margin: 8px auto;
+  margin: 1mm auto;
 }
 
 .supplier-qr-label small {
-  font-size: 11px;
+  font-size: 6.5pt;
   font-weight: 700;
 }
-
 .supplier-delivery-progress {
   font-weight: 700;
   color: #15803d;
@@ -3461,12 +3473,12 @@ table {
   .supplier-qr-label {
     box-sizing: border-box;
     display: flex;
-    width: 100mm;
-    height: 150mm;
-    min-height: 150mm;
+    width: 70mm;
+    height: 100mm;
+    min-height: 100mm;
     margin: 0;
-    padding: 7mm;
-    gap: 3mm;
+    padding: 4mm;
+    gap: 2mm;
     border: 1px solid #222;
     border-radius: 2mm;
     page-break-after: always;
@@ -3482,30 +3494,36 @@ table {
   }
 
   .supplier-qr-brand strong {
-    font-size: 15pt;
-  }
-
-  .supplier-qr-brand span {
     font-size: 8pt;
   }
 
+  .supplier-qr-brand span {
+    font-size: 6.5pt;
+  }
+
   .supplier-qr-buyer {
-    font-size: 12pt;
+    font-size: 8pt;
+  }
+
+  .supplier-qr-product-photo {
+    width: 18mm;
+    height: 18mm;
+    object-fit: contain;
   }
 
   .supplier-qr-label > span {
-    font-size: 10pt;
+    font-size: 7pt;
   }
 
   .supplier-qr-label svg {
-    width: 58mm;
-    height: 58mm;
+    width: 36mm;
+    height: 36mm;
     max-width: 100%;
     margin: 3mm auto;
   }
 
   .supplier-qr-label small {
-    font-size: 9pt;
+    font-size: 6.5pt;
   }
 
   .no-print {
@@ -3513,7 +3531,7 @@ table {
   }
 
   @page {
-    size: 100mm 150mm;
+    size: 70mm 100mm;
     margin: 0;
   }
 }
