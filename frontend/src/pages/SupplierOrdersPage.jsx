@@ -1,5 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import QRCode from 'react-qr-code'
+import html2canvas from 'html2canvas'
+import { jsPDF } from 'jspdf'
 import {
   getApiErrorMessage,
   getSupplierOrders,
@@ -203,6 +205,54 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     window.print()
   }
 
+  async function downloadQrLabels(order) {
+    const labels = document.querySelectorAll('.supplier-qr-label')
+    const matchingLabels = Array.from(labels).filter(
+      (element) => element.dataset.orderNumber === String(order.order_number)
+    )
+
+    if (!matchingLabels.length) {
+      setError('No QR labels are available to download.')
+      return
+    }
+
+    setError('')
+    setBusyOrder(order.order_number)
+
+    try {
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: [80, 110],
+      })
+
+      for (let index = 0; index < matchingLabels.length; index += 1) {
+        const canvas = await html2canvas(matchingLabels[index], {
+          scale: 3,
+          backgroundColor: '#ffffff',
+          useCORS: true,
+        })
+
+        if (index > 0) pdf.addPage([80, 110], 'portrait')
+
+        pdf.addImage(
+          canvas.toDataURL('image/png'),
+          'PNG',
+          4,
+          4,
+          72,
+          102
+        )
+      }
+
+      pdf.save(`QR-Labels-${order.order_number}.pdf`)
+    } catch (downloadError) {
+      setError('Could not create the QR PDF. Please try printing instead.')
+    } finally {
+      setBusyOrder(null)
+    }
+  }
+
   return (
     <section className="business-page">
       <div className="section-heading">
@@ -377,13 +427,23 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      className="primary-button no-print"
-                      onClick={printLabels}
-                    >
-                      Print QR Labels
-                    </button>
+                    <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        disabled={busyOrder === order.order_number}
+                        onClick={() => downloadQrLabels(order)}
+                      >
+                        {busyOrder === order.order_number ? 'Creating PDF...' : 'Download QR Labels (PDF)'}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={printLabels}
+                      >
+                        Print QR Labels
+                      </button>
+                    </div>
                   </div>
 
                   <div className="supplier-qr-label-grid">
@@ -394,15 +454,16 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                       return (
                         <article
                           className="supplier-qr-label"
+                          data-order-number={order.order_number}
                           key={`${order.order_number}-${label.token}`}
                         >
-                          <QRCode value={qrUrl} size={144} />
-
-                          <strong>{label.product_name}</strong>
+                          <strong>{order.buyer_company_name || 'Buyer'}</strong>
+                          <span>Product: {label.product_name}</span>
                           <span>SKU: {label.sku || 'N/A'}</span>
                           {label.color && <span>Color: {label.color}</span>}
                           <span>Unit {label.unit_number}</span>
                           <small>Order: {order.order_number}</small>
+                          <QRCode value={qrUrl} size={144} />
                         </article>
                       )
                     })}
