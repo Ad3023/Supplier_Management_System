@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import {
   getApiErrorMessage,
@@ -6,16 +7,42 @@ import {
 } from '../services/api.js'
 
 function formatPrice(value, currency) {
-  return `${Number(value).toLocaleString('en-ET', {
+  return `${Number(value || 0).toLocaleString('en-ET', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })} ${currency}`
+  })} ${currency || 'ETB'}`
+}
+
+function ProductPhoto({ image, name }) {
+  const [imageFailed, setImageFailed] = useState(false)
+
+  if (!image || imageFailed) {
+    return (
+      <div className="supplier-order-product-placeholder">
+        <span>No image</span>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      className="supplier-order-product-image"
+      src={image}
+      alt={name || 'Ordered product'}
+      loading="lazy"
+      onError={() => setImageFailed(true)}
+    />
+  )
 }
 
 export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   const [orders, setOrders] = useState([])
   const [page, setPage] = useState(1)
-  const [pageInfo, setPageInfo] = useState({ count: 0, next: null, previous: null })
+  const [pageInfo, setPageInfo] = useState({
+    count: 0,
+    next: null,
+    previous: null,
+  })
   const [statusFilter, setStatusFilter] = useState('')
   const [tracking, setTracking] = useState({})
   const [loading, setLoading] = useState(true)
@@ -25,18 +52,25 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
 
   useEffect(() => {
     let active = true
+
     getSupplierOrders({
       page,
       status: statusFilter || undefined,
     })
       .then((result) => {
         if (!active) return
-        setOrders(result.results)
-        setPageInfo({ count: result.count, next: result.next, previous: result.previous })
+
+        setOrders(result.results || [])
+        setPageInfo({
+          count: result.count || 0,
+          next: result.next,
+          previous: result.previous,
+        })
         setError('')
       })
       .catch((requestError) => {
         if (!active) return
+
         setOrders([])
         setPageInfo({ count: 0, next: null, previous: null })
         setError(getApiErrorMessage(requestError))
@@ -44,6 +78,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       .finally(() => {
         if (active) setLoading(false)
       })
+
     return () => {
       active = false
     }
@@ -52,6 +87,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   async function updateOrder(order, payload) {
     setError('')
     setBusyOrder(order.order_number)
+
     try {
       await updateSupplierOrder(order.order_number, payload)
       setLoading(true)
@@ -64,9 +100,12 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   }
 
   async function cancelOrder(order) {
-    if (!window.confirm(`Cancel unpaid order ${order.order_number}? Reserved stock will be released.`)) {
+    if (!window.confirm(
+      `Cancel unpaid order ${order.order_number}? Reserved stock will be released.`
+    )) {
       return
     }
+
     await updateOrder(order, { status: 'cancelled' })
   }
 
@@ -83,6 +122,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         </button>
       )
     }
+
     if (order.status === 'confirmed') {
       return (
         <button
@@ -95,11 +135,13 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         </button>
       )
     }
+
     if (order.status === 'processing') {
       const current = tracking[order.order_number] || {
-        carrier: order.tracking_carrier,
-        number: order.tracking_number,
+        carrier: order.tracking_carrier || '',
+        number: order.tracking_number || '',
       }
+
       return (
         <div className="supplier-tracking-form">
           <label>
@@ -108,25 +150,36 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
               value={current.carrier}
               onChange={(event) => setTracking((values) => ({
                 ...values,
-                [order.order_number]: { ...current, carrier: event.target.value },
+                [order.order_number]: {
+                  ...current,
+                  carrier: event.target.value,
+                },
               }))}
             />
           </label>
+
           <label>
             Tracking number
             <input
               value={current.number}
               onChange={(event) => setTracking((values) => ({
                 ...values,
-                [order.order_number]: { ...current, number: event.target.value },
+                [order.order_number]: {
+                  ...current,
+                  number: event.target.value,
+                },
               }))}
               required
             />
           </label>
+
           <button
             type="button"
             className="primary-button"
-            disabled={busyOrder === order.order_number}
+            disabled={
+              busyOrder === order.order_number ||
+              !current.number.trim()
+            }
             onClick={() => updateOrder(order, {
               status: 'shipped',
               tracking_carrier: current.carrier,
@@ -138,6 +191,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         </div>
       )
     }
+
     if (order.status === 'shipped') {
       return (
         <button
@@ -150,6 +204,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         </button>
       )
     }
+
     return null
   }
 
@@ -158,14 +213,21 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       <div className="section-heading">
         <div>
           <h2>{title}</h2>
-          <p>Review buyer orders, payment state, reserved stock, and fulfillment tracking.</p>
+          <p>
+            Review buyer orders, product photos, payment state,
+            reserved stock, and fulfillment tracking.
+          </p>
         </div>
-        <span className="workspace-label">{pageInfo.count} ORDERS</span>
+
+        <span className="workspace-label">
+          {pageInfo.count} ORDERS
+        </span>
       </div>
 
       <div className="business-toolbar">
         <label className="buyer-status-filter">
           <span>Order status</span>
+
           <select
             value={statusFilter}
             onChange={(event) => {
@@ -185,50 +247,128 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         </label>
       </div>
 
-      {error && <p className="form-message error" role="alert">{error}</p>}
+      {error && (
+        <p className="form-message error" role="alert">
+          {error}
+        </p>
+      )}
+
       {loading ? (
-        <p className="empty-state" role="status">Loading orders…</p>
+        <p className="empty-state" role="status">
+          Loading orders…
+        </p>
       ) : orders.length === 0 ? (
-        <p className="empty-state">No orders match this status.</p>
+        <p className="empty-state">
+          No orders match this status.
+        </p>
       ) : (
         <div className="supplier-order-list">
           {orders.map((order) => (
-            <article className="supplier-order-card" key={order.order_number}>
+            <article
+              className="supplier-order-card"
+              key={order.order_number}
+            >
               <header>
                 <div>
-                  <p className="eyebrow">ORDER {order.order_number}</p>
+                  <p className="eyebrow">
+                    ORDER {order.order_number}
+                  </p>
+
                   <h3>{order.buyer_company_name}</h3>
-                  <p>{order.buyer_email} · {new Date(order.created_at).toLocaleString()}</p>
+
+                  <p>
+                    {order.buyer_email} ·{' '}
+                    {new Date(order.created_at).toLocaleString()}
+                  </p>
                 </div>
+
                 <div className="supplier-order-badges">
-                  <span className={`buyer-status ${order.status}`}>{order.status.replaceAll('_', ' ')}</span>
+                  <span className={`buyer-status ${order.status}`}>
+                    {order.status.replaceAll('_', ' ')}
+                  </span>
+
                   <span className={`buyer-status ${order.payment_status}`}>
                     Payment: {order.payment_status}
                   </span>
                 </div>
               </header>
+
               <div className="supplier-order-items">
-                {order.items.map((item, index) => (
-                  <div key={`${item.sku}-${index}`}>
-                    <span>
-                      {item.product_name} ({item.sku})
-                      {item.color_name && ` ? Color: ${item.color_name}`}
-                      {' ? '}{item.quantity} ? {formatPrice(item.unit_price, order.currency)}
-                    </span>
-                    <strong>{formatPrice(item.line_total, order.currency)}</strong>
+                <h4 className="supplier-order-items-heading">
+                  Ordered products ({(order.items || []).length})
+                </h4>
+
+                {(order.items || []).map((item, index) => (
+                  <div
+                    className="supplier-order-product"
+                    key={`${item.sku}-${index}`}
+                  >
+                    <ProductPhoto
+                      image={item.product_image}
+                      name={item.product_name}
+                    />
+
+                    <div className="supplier-order-product-info">
+                      <h4>{item.product_name || 'Product'}</h4>
+
+                      <p className="supplier-order-product-sku">
+                        SKU: {item.sku || 'N/A'}
+                      </p>
+
+                      {item.category_name && (
+                        <p>Category: {item.category_name}</p>
+                      )}
+
+                      {item.color_name && (
+                        <p>Color: {item.color_name}</p>
+                      )}
+
+                      {item.variant_sku && (
+                        <p>Variant SKU: {item.variant_sku}</p>
+                      )}
+                    </div>
+
+                    <div className="supplier-order-product-quantity">
+                      <span>Quantity</span>
+                      <strong>{item.quantity}</strong>
+                    </div>
+
+                    <div className="supplier-order-product-price">
+                      <span>Unit price</span>
+                      <strong>
+                        {formatPrice(item.unit_price, order.currency)}
+                      </strong>
+                    </div>
+
+                    <div className="supplier-order-product-subtotal">
+                      <span>Subtotal</span>
+                      <strong>
+                        {formatPrice(item.line_total, order.currency)}
+                      </strong>
+                    </div>
                   </div>
                 ))}
               </div>
+
               <div className="supplier-order-footer">
-                <strong>Total: {formatPrice(order.total, order.currency)}</strong>
+                <strong>
+                  Total: {formatPrice(order.total, order.currency)}
+                </strong>
+
                 {order.payment_status === 'refund_required' && (
                   <span className="form-message error" role="alert">
-                    Chapa reports a successful payment for a cancelled order. Refund action is required.
+                    Chapa reports a successful payment for a cancelled
+                    order. Refund action is required.
                   </span>
                 )}
+
                 {order.tracking_number && (
-                  <span>Tracking: {order.tracking_carrier} {order.tracking_number}</span>
+                  <span>
+                    Tracking: {order.tracking_carrier}{' '}
+                    {order.tracking_number}
+                  </span>
                 )}
+
                 {fulfillmentAction(order)}
               </div>
             </article>
@@ -248,7 +388,9 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         >
           Previous
         </button>
+
         <span>Page {page}</span>
+
         <button
           type="button"
           className="secondary-button"

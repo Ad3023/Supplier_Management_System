@@ -2951,3 +2951,375 @@
     padding: 14px 18px;
   }
 }
+
+/* =========================================================
+   SUPPLIER MANAGEMENT SYSTEM — PREMIUM UI REDESIGN
+   Phase 1: Shared application layout
+   Visual-only overrides. Existing application logic preserved.
+   ========================================================= */
+
+:root {
+  --ui-navy: #101d36;
+  --ui-navy-light: #1b2d4c;
+  --ui-blue: #356de6;
+  --ui-blue-dark: #2455c5;
+  --ui-text: #17243b;
+  --ui-muted: #718096;
+  --ui-border: #e5eaf2;
+  --ui-surface: #ffffff;
+  --ui-background: #f4f7fc;
+  --ui-radius: 14px;
+  --ui-shadow: 0 8px 28px rgba(20, 39, 72, 0.055);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  color: var(--ui-text);
+  background: var(--ui-background);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  transition: background-color .18s ease, border-color .18s ease,
+    box-shadow .18s ease, transform .18s ease;
+}
+
+a {
+  transition: color .18s ease, background-color .18s ease;
+}
+
+.app-shell {
+  min-height: 100vh;
+  grid-template-columns: 258px minmax(0, 1fr);
+  background: var(--ui-background);
+}
+
+.sidebar {
+  z-index: 20;
+  padding: 26px 17px 18px;
+  color: #dce6f8;
+  background: linear-gradient(180deg, #101d36 0%, #142747 100%);
+  border-right: 1px solid rgba(255,255,255,.06);
+  box-shadow: 8px 0 30px rgba(15, 29, 54, .06);
+}
+
+.brand {
+  min-height: 44px;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 13px;
+  background: linear-gradient(145deg, #3979ed, #2454b7);
+  box-shadow: 0 5px 14px rgba(30, 90, 190, .25);
+}
+
+.brand-copy strong {
+  font-size: 15px;
+  letter-spacing: -.02em;
+}
+
+.brand-copy span {
+  font-size: 9px;
+  letter-spacing: .15em;
+}
+
+.nav-caption {
+  margin-top: 38px;
+  margin-bottom: 13px;
+  color: #8296b8;
+  font-size: 9px;
+  letter-spacing: .15em;
+}
+
+.primary-nav {
+  gap: 5px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.2) transparent;
+}
+
+.nav-link {
+  position: relative;
+  min-height: 43px;
+  gap: 12px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #b9c8df;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.nav-link svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.nav-link:hover {
+  color: #fff;
+  background: rgba(255,255,255,.075);
+  border-color: rgba(255,255,255,.055);
+}
+
+.nav-link.active {
+  color: #fff;
+  background: linear-gradient(100deg, rgba(56, 111, 224, .34), rgba(56, 111, 224, .13));
+  border-color: rgba(115, 160, 255, .2);
+  box-shadow: inset 3px 0 0 #6d9cff;
+}
+
+.sidebar-footer {
+  color: #aabbd5;
+  border-top-color: rgba(255,255,255,.1);
+}
+
+.main-column {
+  min-width: 0;
+  background: var(--ui-background);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  min-height: 82px;
+  padding: 15px clamp(22px, 4vw, 52px);
+  border-bottom: 1px solid var(--ui-border);
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 3px 14px rgba(20,39,72,.025);
+  backdrop-filter: blur(14px);
+}
+
+.topbar h1 {
+  color: #172640;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+.eyebrow {
+  color: #8290a6;
+  font-size: 9px;
+  letter-spacing: .15em;
+}
+
+.workspace-label {
+  border-color: #e2e9f5;
+  border-radius: 8px;
+  color: #49638b;
+  background: #f5f8fe;
+  font-size: 9px;
+}
+
+.page-content {
+  width: min(1440px, 100%);
+  padding: 34px clamp(22px, 4vw, 52px) 56px;
+}
+
+/* Consistent surfaces across existing pages */
+.status-card,
+.foundation-note,
+.welcome-panel {
+  border-radius: var(--ui-radius);
+}
+
+.status-card {
+  border-color: var(--ui-border);
+  box-shadow: var(--ui-shadow);
+}
+
+input,
+select,
+textarea {
+  border-radius: 9px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid rgba(53,109,230,.28);
+  outline-offset: 2px;
+}
+
+/* Tables and panels: improve presentation without changing behavior */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+@media (min-width: 761px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .primary-nav {
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    display: block;
+  }
+
+  .sidebar {
+    position: relative;
+    height: auto;
+    min-height: auto;
+    padding: 14px 17px;
+  }
+
+  .primary-nav {
+    display: flex;
+    margin-top: 13px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .nav-link {
+    min-height: 39px;
+    padding: 0 12px;
+  }
+
+  .topbar {
+    position: relative;
+    min-height: 72px;
+    padding: 14px 19px;
+  }
+
+  .page-content {
+    padding: 23px 18px 38px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar h1 {
+    font-size: 18px;
+  }
+
+  .page-content {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+
+/* Supplier order product display */
+.supplier-order-items-heading {
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+
+.supplier-order-product {
+  display: grid;
+  grid-template-columns: 90px minmax(150px, 1fr) repeat(3, minmax(100px, auto));
+  align-items: center;
+  gap: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+.supplier-order-product-image,
+.supplier-order-product-placeholder {
+  width: 90px;
+  height: 90px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #f1f3f5;
+}
+
+.supplier-order-product-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #737373;
+  font-size: 12px;
+}
+
+.supplier-order-product-info h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.supplier-order-product-info p {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #737373;
+}
+
+.supplier-order-product-sku {
+  font-weight: 600;
+}
+
+.supplier-order-product-quantity,
+.supplier-order-product-price,
+.supplier-order-product-subtotal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.supplier-order-product-quantity span,
+.supplier-order-product-price span,
+.supplier-order-product-subtotal span {
+  font-size: 12px;
+  color: #737373;
+}
+
+.supplier-order-product-subtotal strong {
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .supplier-order-product {
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .supplier-order-product-image,
+  .supplier-order-product-placeholder {
+    width: 76px;
+    height: 76px;
+  }
+
+  .supplier-order-product-quantity,
+  .supplier-order-product-price,
+  .supplier-order-product-subtotal {
+    grid-column: 2;
+  }
+}
+
+
+/* ===== End Phase 1 ===== */

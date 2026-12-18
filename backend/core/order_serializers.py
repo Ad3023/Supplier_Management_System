@@ -1,3 +1,4 @@
+
 from rest_framework import serializers
 
 from .models import (
@@ -88,6 +89,7 @@ class WholesaleOrderItemSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+    product_image = serializers.SerializerMethodField()
 
     class Meta:
         model = WholesaleOrderItem
@@ -95,6 +97,7 @@ class WholesaleOrderItemSerializer(serializers.ModelSerializer):
             "supplier_product_id",
             "product_name",
             "sku",
+            "product_image",
             "category_name",
             "color_name",
             "color",
@@ -107,6 +110,31 @@ class WholesaleOrderItemSerializer(serializers.ModelSerializer):
             "line_total",
         )
         read_only_fields = fields
+
+    def get_product_image(self, item):
+        product = item.product
+
+        if not product or not product.image:
+            return None
+
+        image_name = product.image.name
+
+        if not image_name:
+            return None
+
+        if image_name.startswith(("http://", "https://")):
+            return image_name
+
+        from .catalog_serializers import ProductImageStorage
+
+        image_url = ProductImageStorage().url(image_name)
+
+        request = self.context.get("request")
+
+        if request:
+            return request.build_absolute_uri(image_url)
+
+        return image_url
 
 
 class BuyerWholesaleOrderSerializer(serializers.ModelSerializer):
@@ -163,7 +191,11 @@ class BuyerAPIOrderStatusHistorySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_from_status(self, history):
-        return API_ORDER_STATUS.get(history.from_status) if history.from_status else None
+        return (
+            API_ORDER_STATUS.get(history.from_status)
+            if history.from_status
+            else None
+        )
 
     def get_to_status(self, history):
         return API_ORDER_STATUS[history.to_status]
@@ -173,7 +205,10 @@ class SupplierWholesaleOrderSerializer(BuyerWholesaleOrderSerializer):
     buyer_email = serializers.EmailField(source="buyer.email", read_only=True)
 
     class Meta(BuyerWholesaleOrderSerializer.Meta):
-        fields = ("buyer_email", *BuyerWholesaleOrderSerializer.Meta.fields)
+        fields = (
+            "buyer_email",
+            *BuyerWholesaleOrderSerializer.Meta.fields,
+        )
         read_only_fields = fields
 
 
@@ -194,13 +229,20 @@ class SupplierWholesaleOrderUpdateSerializer(serializers.Serializer):
         unknown_fields = set(data) - set(self.fields)
         if unknown_fields:
             raise serializers.ValidationError(
-                {field: "Unknown order field." for field in sorted(unknown_fields)}
+                {
+                    field: "Unknown order field."
+                    for field in sorted(unknown_fields)
+                }
             )
         return super().to_internal_value(data)
 
     def validate(self, attrs):
         if not attrs:
             raise serializers.ValidationError(
-                {"non_field_errors": "Provide a fulfillment status or tracking detail."}
+                {
+                    "non_field_errors": (
+                        "Provide a fulfillment status or tracking detail."
+                    )
+                }
             )
         return attrs
