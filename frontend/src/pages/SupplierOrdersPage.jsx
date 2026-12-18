@@ -1,4 +1,4 @@
-﻿
+
 import { useEffect, useState } from 'react'
 import QRCode from 'react-qr-code'
 import html2canvas from 'html2canvas'
@@ -7,6 +7,7 @@ import {
   getApiErrorMessage,
   getSupplierOrders,
   getSupplierOrderDeliveryQr,
+  generateSupplierOrderDeliveryQr,
   shipSupplierOrderWithQr,
   updateSupplierOrder,
 } from '../services/api.js'
@@ -40,7 +41,9 @@ function ProductPhoto({ image, name }) {
   )
 }
 
-export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
+export default function SupplierOrdersPage({
+  title = 'Purchase orders',
+}) {
   const [orders, setOrders] = useState([])
   const [page, setPage] = useState(1)
   const [pageInfo, setPageInfo] = useState({
@@ -55,11 +58,13 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [qrLabels, setQrLabels] = useState({})
   const [qrWarnings, setQrWarnings] = useState({})
-  const [pendingQrDownload, setPendingQrDownload] = useState(null)
 
-  // Load supplier orders and restore existing labels for shipped orders.
+  // Load orders and restore existing QR labels.
+  // Restoring labels must never ship an order or deduct inventory.
   useEffect(() => {
     let active = true
+
+    setLoading(true)
 
     getSupplierOrders({
       page,
@@ -71,17 +76,18 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         const loadedOrders = result.results || []
         setOrders(loadedOrders)
 
-        // Only shipped orders should have supplier-ready delivery labels.
         const qrOrders = loadedOrders.filter(
-          (order) => order.status === 'shipped'
+          (order) =>
+            ['processing', 'shipped'].includes(order.status)
         )
 
         Promise.all(
           qrOrders.map(async (order) => {
             try {
-              const qrResult = await getSupplierOrderDeliveryQr(
-                order.order_number
-              )
+              const qrResult =
+                await getSupplierOrderDeliveryQr(
+                  order.order_number
+                )
 
               if (!active) return
 
@@ -100,7 +106,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                   ? `${legacyCount} older QR label(s) cannot be restored because their original tokens were not encrypted. Previously printed labels remain valid.`
                   : '',
               }))
-            } catch (qrError) {
+            } catch {
               // Keep the order list available if QR restoration fails.
             }
           })
@@ -134,26 +140,15 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     }
   }, [page, statusFilter, refreshKey])
 
-  // Automatically download labels after the first shipment.
-  useEffect(() => {
-    if (!pendingQrDownload) return
-
-    const order = orders.find(
-      (item) => item.order_number === pendingQrDownload
-    )
-
-    if (!order || !qrLabels[pendingQrDownload]?.length) return
-
-    setPendingQrDownload(null)
-    downloadQrLabels(order)
-  }, [pendingQrDownload, qrLabels, orders])
-
   async function updateOrder(order, payload) {
     setError('')
     setBusyOrder(order.order_number)
 
     try {
-      await updateSupplierOrder(order.order_number, payload)
+      await updateSupplierOrder(
+        order.order_number,
+        payload
+      )
 
       setLoading(true)
       setRefreshKey((current) => current + 1)
@@ -176,28 +171,17 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     })
   }
 
-  // First shipment and subsequent QR reprints are deliberately separate.
+  // Generate QR codes while the order remains PROCESSING.
+  // This action must not ship the order or deduct inventory.
   async function generateQrLabels(order) {
     setError('')
     setBusyOrder(order.order_number)
 
     try {
-      let result
-
-      if (order.status === 'processing') {
-        // First shipment:
-        // The backend must deduct inventory exactly once,
-        // update the order to SHIPPED, and create QR labels.
-        result = await shipSupplierOrderWithQr(order.order_number)
-      } else if (order.status === 'shipped') {
-        // Reprint:
-        // Retrieve existing QR tokens without shipping again.
-        result = await getSupplierOrderDeliveryQr(order.order_number)
-      } else {
-        throw new Error(
-          'Only processing or shipped orders can generate or reprint QR labels.'
+      const result =
+        await generateSupplierOrderDeliveryQr(
+          order.order_number
         )
-      }
 
       const labels = result.labels || []
 
@@ -213,24 +197,14 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       setQrWarnings((current) => ({
         ...current,
         [order.order_number]: legacyCount > 0
-          ? `${legacyCount} older QR label(s) cannot be restored because their original tokens were not encrypted. Previously printed labels remain valid.`
+          ? `${legacyCount} older QR label(s) cannot be restored. Previously printed labels remain valid.`
           : '',
       }))
 
-      if (order.status === 'processing') {
-        if (!labels.length) {
-          setError(
-            'The order was shipped, but no recoverable QR labels were returned. Check the order before retrying.'
-          )
-        } else {
-          setPendingQrDownload(order.order_number)
-        }
-
-        // Reload to display the updated SHIPPED status and delivery progress.
-        setLoading(true)
-        setRefreshKey((current) => current + 1)
-      } else if (!labels.length) {
-        setError('No recoverable QR labels were returned for this order.')
+      if (!labels.length) {
+        setError(
+          'No QR labels were returned. Check the order and backend response.'
+        )
       }
     } catch (requestError) {
       setError(getApiErrorMessage(requestError))
@@ -239,10 +213,89 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     }
   }
 
-  function handleQrAction(order) {
-    // Always retrieve fresh labels when explicitly requesting shipment
-    // or reprinting. Do not rely on potentially stale in-memory tokens.
-    generateQrLabels(order)
+  // Retrieve existing QR tokens for reprinting.
+  // Never create a new token just because the supplier wants to reprint.
+  async function restoreQrLabels(order) {
+    setError('')
+    setBusyOrder(order.order_number)
+
+    try {
+      const result =
+        await getSupplierOrderDeliveryQr(
+          order.order_number
+        )
+
+      const labels = result.labels || []
+
+      setQrLabels((current) => ({
+        ...current,
+        [order.order_number]: labels,
+      }))
+
+      const legacyCount = Number(
+        result.unrecoverable_legacy_labels || 0
+      )
+
+      setQrWarnings((current) => ({
+        ...current,
+        [order.order_number]: legacyCount > 0
+          ? `${legacyCount} older QR label(s) cannot be restored. Previously printed labels remain valid.`
+          : '',
+      }))
+
+      if (!labels.length) {
+        setError('No recoverable QR labels were returned.')
+      }
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    } finally {
+      setBusyOrder(null)
+    }
+  }
+
+  // Shipping is a separate action.
+  // Backend must deduct inventory exactly once and set SHIPPED.
+  async function shipOrder(order) {
+    if (!window.confirm(
+      `Confirm that order ${order.order_number} is ready to ship?`
+    )) {
+      return
+    }
+
+    setError('')
+    setBusyOrder(order.order_number)
+
+    try {
+      const result =
+        await shipSupplierOrderWithQr(
+          order.order_number
+        )
+
+      if (result.labels) {
+        setQrLabels((current) => ({
+          ...current,
+          [order.order_number]: result.labels,
+        }))
+      }
+
+      const legacyCount = Number(
+        result.unrecoverable_legacy_labels || 0
+      )
+
+      setQrWarnings((current) => ({
+        ...current,
+        [order.order_number]: legacyCount > 0
+          ? `${legacyCount} older QR label(s) cannot be restored. Previously printed labels remain valid.`
+          : '',
+      }))
+
+      setLoading(true)
+      setRefreshKey((current) => current + 1)
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    } finally {
+      setBusyOrder(null)
+    }
   }
 
   function fulfillmentAction(order) {
@@ -271,23 +324,43 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         >
           {busyOrder === order.order_number
             ? 'Starting...'
-            : 'Start processing'}
+            : 'Order Processing'}
         </button>
       )
     }
 
     if (order.status === 'processing') {
       return (
-        <button
-          type="button"
-          className="primary-button"
-          disabled={busyOrder === order.order_number}
-          onClick={() => handleQrAction(order)}
+        <div
+          className="no-print"
+          style={{
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
         >
-          {busyOrder === order.order_number
-            ? 'Shipping and generating QR...'
-            : 'Ship & Generate QR Labels'}
-        </button>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busyOrder === order.order_number}
+            onClick={() => generateQrLabels(order)}
+          >
+            {busyOrder === order.order_number
+              ? 'Generating QR...'
+              : 'Generate QR Codes'}
+          </button>
+
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busyOrder === order.order_number}
+            onClick={() => shipOrder(order)}
+          >
+            {busyOrder === order.order_number
+              ? 'Shipping...'
+              : 'Ship Order'}
+          </button>
+        </div>
       )
     }
 
@@ -295,13 +368,13 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
       return (
         <button
           type="button"
-          className="secondary-button"
+          className="secondary-button no-print"
           disabled={busyOrder === order.order_number}
-          onClick={() => handleQrAction(order)}
+          onClick={() => restoreQrLabels(order)}
         >
           {busyOrder === order.order_number
             ? 'Restoring QR labels...'
-            : 'Download / Reprint QR Labels'}
+            : 'Restore / Reprint QR Labels'}
         </button>
       )
     }
@@ -314,12 +387,14 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   }
 
   async function downloadQrLabels(order) {
-    const labels = document.querySelectorAll('.supplier-qr-label')
+    const labels = document.querySelectorAll(
+      '.supplier-qr-label'
+    )
 
     const matchingLabels = Array.from(labels).filter(
-      (element) => (
-        element.dataset.orderNumber === String(order.order_number)
-      )
+      (element) =>
+        element.dataset.orderNumber ===
+        String(order.order_number)
     )
 
     if (!matchingLabels.length) {
@@ -337,12 +412,19 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         format: [80, 110],
       })
 
-      for (let index = 0; index < matchingLabels.length; index += 1) {
-        const canvas = await html2canvas(matchingLabels[index], {
-          scale: 3,
-          backgroundColor: '#ffffff',
-          useCORS: true,
-        })
+      for (
+        let index = 0;
+        index < matchingLabels.length;
+        index += 1
+      ) {
+        const canvas = await html2canvas(
+          matchingLabels[index],
+          {
+            scale: 3,
+            backgroundColor: '#ffffff',
+            useCORS: true,
+          }
+        )
 
         if (index > 0) {
           pdf.addPage([80, 110], 'portrait')
@@ -358,8 +440,10 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         )
       }
 
-      pdf.save(`QR-Labels-${order.order_number}.pdf`)
-    } catch (downloadError) {
+      pdf.save(
+        `QR-Labels-${order.order_number}.pdf`
+      )
+    } catch {
       setError(
         'Could not create the QR PDF. Please try printing instead.'
       )
@@ -384,7 +468,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         </span>
       </div>
 
-      <div className="business-toolbar">
+      <div className="business-toolbar no-print">
         <label className="buyer-status-filter">
           <span>Order status</span>
 
@@ -397,7 +481,9 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
             }}
           >
             <option value="">All orders</option>
-            <option value="awaiting_payment">Awaiting payment</option>
+            <option value="awaiting_payment">
+              Awaiting payment
+            </option>
             <option value="confirmed">Confirmed</option>
             <option value="processing">Processing</option>
             <option value="shipped">Shipped</option>
@@ -438,16 +524,22 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
 
                   <p>
                     {order.buyer_email} ·{' '}
-                    {new Date(order.created_at).toLocaleString()}
+                    {new Date(
+                      order.created_at
+                    ).toLocaleString()}
                   </p>
                 </div>
 
                 <div className="supplier-order-badges">
-                  <span className={`buyer-status ${order.status}`}>
+                  <span
+                    className={`buyer-status ${order.status}`}
+                  >
                     {order.status.replaceAll('_', ' ')}
                   </span>
 
-                  <span className={`buyer-status ${order.payment_status}`}>
+                  <span
+                    className={`buyer-status ${order.payment_status}`}
+                  >
                     Payment: {order.payment_status}
                   </span>
                 </div>
@@ -469,29 +561,40 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                     />
 
                     <div className="supplier-order-product-info">
-                      <h4>{item.product_name || 'Product'}</h4>
+                      <h4>
+                        {item.product_name || 'Product'}
+                      </h4>
 
                       <p className="supplier-order-product-sku">
                         SKU: {item.sku || 'N/A'}
                       </p>
 
                       {item.category_name && (
-                        <p>Category: {item.category_name}</p>
+                        <p>
+                          Category: {item.category_name}
+                        </p>
                       )}
 
                       {item.color_name && (
-                        <p>Color: {item.color_name}</p>
+                        <p>
+                          Color: {item.color_name}
+                        </p>
                       )}
 
                       {item.variant_sku && (
-                        <p>Variant SKU: {item.variant_sku}</p>
+                        <p>
+                          Variant SKU: {item.variant_sku}
+                        </p>
                       )}
 
-                      {(order.status === 'shipped' ||
+                      {(order.status === 'processing' ||
+                        order.status === 'shipped' ||
                         order.status === 'delivered') && (
                         <p className="supplier-delivery-progress">
                           Delivered: {item.delivered_quantity ?? 0} /{' '}
-                          {item.shipped_quantity ?? 0}
+                          {item.shipped_quantity ??
+                            item.quantity ??
+                            0}
                         </p>
                       )}
                     </div>
@@ -504,14 +607,20 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                     <div className="supplier-order-product-price">
                       <span>Unit price</span>
                       <strong>
-                        {formatPrice(item.unit_price, order.currency)}
+                        {formatPrice(
+                          item.unit_price,
+                          order.currency
+                        )}
                       </strong>
                     </div>
 
                     <div className="supplier-order-product-subtotal">
                       <span>Subtotal</span>
                       <strong>
-                        {formatPrice(item.line_total, order.currency)}
+                        {formatPrice(
+                          item.line_total,
+                          order.currency
+                        )}
                       </strong>
                     </div>
                   </div>
@@ -520,13 +629,19 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
 
               <div className="supplier-order-footer">
                 <strong>
-                  Total: {formatPrice(order.total, order.currency)}
+                  Total: {formatPrice(
+                    order.total,
+                    order.currency
+                  )}
                 </strong>
 
                 {order.payment_status === 'refund_required' && (
-                  <span className="form-message error" role="alert">
-                    Chapa reports a successful payment for a cancelled
-                    order. Refund action is required.
+                  <span
+                    className="form-message error"
+                    role="alert"
+                  >
+                    Chapa reports a successful payment for a
+                    cancelled order. Refund action is required.
                   </span>
                 )}
 
@@ -545,8 +660,9 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                     <div>
                       <h4>Product QR labels</h4>
                       <p>
-                        {qrLabels[order.order_number].length} labels available.
-                        Print and attach each label to its matching product unit.
+                        {qrLabels[order.order_number].length}{' '}
+                        labels available. Attach each label to
+                        its matching product unit.
                       </p>
                     </div>
 
@@ -561,8 +677,12 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                       <button
                         type="button"
                         className="primary-button"
-                        disabled={busyOrder === order.order_number}
-                        onClick={() => downloadQrLabels(order)}
+                        disabled={
+                          busyOrder === order.order_number
+                        }
+                        onClick={() =>
+                          downloadQrLabels(order)
+                        }
                       >
                         {busyOrder === order.order_number
                           ? 'Creating PDF...'
@@ -580,42 +700,51 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
                   </div>
 
                   <div className="supplier-qr-label-grid">
-                    {qrLabels[order.order_number].map((label) => {
-                      const qrUrl =
-                        `${window.location.origin}/buyer/delivery/${encodeURIComponent(label.token)}`
+                    {qrLabels[order.order_number].map(
+                      (label) => {
+                        const qrUrl =
+                          `${window.location.origin}/buyer/delivery/${encodeURIComponent(label.token)}`
 
-                      return (
-                        <article
-                          className="supplier-qr-label"
-                          data-order-number={order.order_number}
-                          key={`${order.order_number}-${label.token}`}
-                        >
-                          <strong>
-                            {order.buyer_company_name || 'Buyer'}
-                          </strong>
+                        return (
+                          <article
+                            className="supplier-qr-label"
+                            data-order-number={order.order_number}
+                            key={`${order.order_number}-${label.token}`}
+                          >
+                            <strong>
+                              {order.buyer_company_name || 'Buyer'}
+                            </strong>
 
-                          <span>
-                            Product: {label.product_name}
-                          </span>
+                            <span>
+                              Product: {label.product_name}
+                            </span>
 
-                          <span>
-                            SKU: {label.sku || 'N/A'}
-                          </span>
+                            <span>
+                              SKU: {label.sku || 'N/A'}
+                            </span>
 
-                          {label.color && (
-                            <span>Color: {label.color}</span>
-                          )}
+                            {label.color && (
+                              <span>
+                                Color: {label.color}
+                              </span>
+                            )}
 
-                          <span>Unit {label.unit_number}</span>
+                            <span>
+                              Unit {label.unit_number}
+                            </span>
 
-                          <small>
-                            Order: {order.order_number}
-                          </small>
+                            <small>
+                              Order: {order.order_number}
+                            </small>
 
-                          <QRCode value={qrUrl} size={144} />
-                        </article>
-                      )
-                    })}
+                            <QRCode
+                              value={qrUrl}
+                              size={144}
+                            />
+                          </article>
+                        )
+                      }
+                    )}
                   </div>
                 </div>
               )}
