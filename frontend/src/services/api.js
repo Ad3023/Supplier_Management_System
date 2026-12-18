@@ -352,6 +352,13 @@ export function shipSupplierOrderWithQr(orderNumber) {
   )
 }
 
+export function generateSupplierOrderDeliveryQr(orderNumber) {
+  return postWithCsrf(
+    `/orders/${encodeURIComponent(orderNumber)}/delivery-qr/generate/`,
+    {}
+  )
+}
+
 export async function getSupplierOrderDeliveryQr(orderNumber) {
   const response = await apiClient.get(
     `/orders/${encodeURIComponent(orderNumber)}/delivery-qr/`
@@ -372,3 +379,4 @@ export function confirmBuyerDeliveryQr(token) {
     {}
   )
 }
+

@@ -81,6 +81,7 @@ from .order_views import (
     SupplierOrderDetailView,
     SupplierOrderListView,
     SupplierOrderShipWithQRView,
+    SupplierOrderGenerateDeliveryQRView,
     SupplierOrderDeliveryQRView,
     BuyerDeliveryQRPreviewView,
     BuyerDeliveryQRConfirmView,
@@ -338,6 +339,11 @@ urlpatterns = [
         name="supplier-order-ship-with-qr",
     ),
     path(
+        "orders/<uuid:order_number>/delivery-qr/generate/",
+        SupplierOrderGenerateDeliveryQRView.as_view(),
+        name="supplier-order-generate-delivery-qr",
+    ),
+    path(
         "orders/<uuid:order_number>/delivery-qr/",
         SupplierOrderDeliveryQRView.as_view(),
         name="supplier-order-delivery-qr",
@@ -393,3 +399,5 @@ urlpatterns = [
         name="chapa-webhook",
     ),
 ]
+
+

@@ -6,6 +6,7 @@ import {
   getApiErrorMessage,
   getSupplierOrders,
   getSupplierOrderDeliveryQr,
+  generateSupplierOrderDeliveryQr,
   shipSupplierOrderWithQr,
   updateSupplierOrder,
 } from '../services/api.js'
@@ -54,6 +55,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [qrLabels, setQrLabels] = useState({})
   const [qrWarnings, setQrWarnings] = useState({})
+  const [pendingQrDownload, setPendingQrDownload] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -68,12 +70,12 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         const loadedOrders = result.results || []
         setOrders(loadedOrders)
 
-        const shippedOrders = loadedOrders.filter(
-          (order) => order.status === 'shipped'
+        const qrOrders = loadedOrders.filter(
+          (order) => ['processing', 'shipped'].includes(order.status)
         )
 
         Promise.all(
-          shippedOrders.map(async (order) => {
+          qrOrders.map(async (order) => {
             try {
               const qrResult = await getSupplierOrderDeliveryQr(
                 order.order_number
@@ -124,6 +126,19 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     }
   }, [page, statusFilter, refreshKey])
 
+
+  useEffect(() => {
+    if (!pendingQrDownload) return
+
+    const order = orders.find(
+      (item) => item.order_number === pendingQrDownload
+    )
+
+    if (!order || !qrLabels[pendingQrDownload]?.length) return
+
+    setPendingQrDownload(null)
+    downloadQrLabels(order)
+  }, [pendingQrDownload, qrLabels, orders])
   async function updateOrder(order, payload) {
     setError('')
     setBusyOrder(order.order_number)
@@ -154,7 +169,9 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     setBusyOrder(order.order_number)
 
     try {
-      const result = await shipSupplierOrderWithQr(order.order_number)
+      const result = order.status === 'processing'
+        ? await generateSupplierOrderDeliveryQr(order.order_number)
+        : await shipSupplierOrderWithQr(order.order_number)
 
       setQrLabels((current) => ({
         ...current,
@@ -169,8 +186,9 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
           : '',
       }))
 
-      setLoading(true)
-      setRefreshKey((current) => current + 1)
+      if (order.status === 'processing') {
+        setPendingQrDownload(order.order_number)
+      }
     } catch (requestError) {
       setError(getApiErrorMessage(requestError))
     } finally {
@@ -215,7 +233,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
         >
           {busyOrder === order.order_number
             ? 'Generating QR labels...'
-            : 'Generate QR & Ship'}
+            : 'Generate & Download QR'}
         </button>
       )
     }
@@ -548,3 +566,4 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     </section>
   )
 }
+

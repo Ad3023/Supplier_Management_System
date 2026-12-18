@@ -3,9 +3,9 @@ import hashlib
 import secrets
 
 from cryptography.fernet import Fernet, InvalidToken
+
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-
 from django.db import transaction
 from django.db.models import F
 from django.shortcuts import get_object_or_404
@@ -41,7 +41,6 @@ from .order_services import (
 )
 from .chapa_payments import cancel_order_with_chapa
 from .permissions import IsBusinessBuyer, IsSupplierMember
-
 
 
 # ============================================================
@@ -91,12 +90,25 @@ def decrypt_delivery_token(encrypted_token):
 
 def get_delivery_labels(item, create_missing=False):
     """
-    Restore existing active QR labels or create missing labels when requested.
+    Restore existing active QR labels or create missing labels.
+
+    Processing orders use ordered quantity.
+    Shipped orders use shipped quantity.
 
     Existing active tokens are reused.
     Confirmed units are never reissued.
     Legacy tokens without encrypted values are preserved, not replaced.
     """
+
+    if item.order.status == WholesaleOrder.Status.PROCESSING:
+        target_quantity = item.quantity
+
+    elif item.order.status == WholesaleOrder.Status.SHIPPED:
+        target_quantity = item.shipped_quantity
+
+    else:
+        return [], 0
+
     delivery_tokens = list(
         WholesaleOrderDeliveryToken.objects.filter(
             item=item,
@@ -124,24 +136,29 @@ def get_delivery_labels(item, create_missing=False):
     labels = []
     unrecoverable_legacy_labels = 0
 
-    for unit_number in range(1, item.shipped_quantity + 1):
+    for unit_number in range(1, target_quantity + 1):
+
         if unit_number in confirmed_unit_numbers:
             continue
 
         existing_token = active_tokens_by_unit.get(unit_number)
 
         if existing_token is not None:
+
             if not existing_token.encrypted_token:
                 unrecoverable_legacy_labels += 1
                 continue
 
-            token = decrypt_delivery_token(existing_token.encrypted_token)
+            token = decrypt_delivery_token(
+                existing_token.encrypted_token
+            )
 
             if token is None:
                 unrecoverable_legacy_labels += 1
                 continue
 
         elif create_missing:
+
             token = secrets.token_urlsafe(32)
 
             WholesaleOrderDeliveryToken.objects.create(
@@ -150,6 +167,7 @@ def get_delivery_labels(item, create_missing=False):
                 token_hash=hash_delivery_token(token),
                 encrypted_token=encrypt_delivery_token(token),
             )
+
         else:
             continue
 
@@ -281,6 +299,7 @@ class SupplierOrderDetailView(APIView):
 
         # Preserve existing cancellation workflow.
         if next_status == WholesaleOrder.Status.CANCELLED:
+
             if set(updates) != {"status"}:
                 raise ValidationError({
                     "detail": (
@@ -306,6 +325,7 @@ class SupplierOrderDetailView(APIView):
 
         # Only allow Confirmed -> Processing.
         if next_status and next_status != order.status:
+
             if (
                 order.status != WholesaleOrder.Status.CONFIRMED
                 or next_status != WholesaleOrder.Status.PROCESSING
@@ -323,6 +343,7 @@ class SupplierOrderDetailView(APIView):
             order.status = WholesaleOrder.Status.PROCESSING
 
         elif not next_status:
+
             if order.status not in {
                 WholesaleOrder.Status.PROCESSING,
                 WholesaleOrder.Status.SHIPPED,
@@ -345,9 +366,9 @@ class SupplierOrderDetailView(APIView):
         )
 
 
-
 # ============================================================
 # SUPPLIER SHIPMENT WITH QR CODES
+# EXISTING SHIPMENT WORKFLOW - PRESERVED
 # ============================================================
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -356,8 +377,11 @@ class SupplierOrderShipWithQRView(APIView):
 
     @transaction.atomic
     def post(self, request, order_number):
+
         order = get_object_or_404(
-            WholesaleOrder.objects.select_for_update().select_related("buyer"),
+            WholesaleOrder.objects
+            .select_for_update()
+            .select_related("buyer"),
             order_number=order_number,
         )
 
@@ -378,7 +402,9 @@ class SupplierOrderShipWithQRView(APIView):
             })
 
         if order.status == WholesaleOrder.Status.PROCESSING:
-            # Deduct inventory exactly once on the first shipment.
+
+            # Existing shipment workflow:
+            # Deduct inventory exactly once when the supplier ships.
             ship_order_inventory(order)
 
             items = list(
@@ -404,7 +430,10 @@ class SupplierOrderShipWithQRView(APIView):
             )
 
             order.status = WholesaleOrder.Status.SHIPPED
-            order.save(update_fields=["status", "updated_at"])
+
+            order.save(
+                update_fields=["status", "updated_at"]
+            )
 
             queue_buyer_order_event(
                 order,
@@ -412,6 +441,7 @@ class SupplierOrderShipWithQRView(APIView):
             )
 
         else:
+
             # Reprinting does not deduct inventory or repeat shipment events.
             items = list(
                 WholesaleOrderItem.objects
@@ -429,10 +459,12 @@ class SupplierOrderShipWithQRView(APIView):
         unrecoverable_legacy_labels = 0
 
         for item in items:
+
             item_labels, legacy_count = get_delivery_labels(
                 item,
                 create_missing=True,
             )
+
             labels.extend(item_labels)
             unrecoverable_legacy_labels += legacy_count
 
@@ -454,15 +486,115 @@ class SupplierOrderShipWithQRView(APIView):
         return Response(response_data)
 
 
+# ============================================================
+# SUPPLIER GENERATES QR WITHOUT SHIPPING
+# NEW PROCESSING ORDER WORKFLOW
+# ============================================================
+
+@method_decorator(csrf_protect, name="dispatch")
+class SupplierOrderGenerateDeliveryQRView(APIView):
+    """
+    Generate or restore QR labels without shipping the order.
+
+    This endpoint does not:
+    - Deduct physical inventory.
+    - Change the order status.
+    - Change shipped_quantity.
+    - Create a SHIPPED status history entry.
+    - Send a SHIPPED webhook.
+    """
+
+    permission_classes = [IsSupplierMember]
+
+    @transaction.atomic
+    def post(self, request, order_number):
+
+        order = get_object_or_404(
+            WholesaleOrder.objects
+            .select_for_update()
+            .select_related("buyer"),
+            order_number=order_number,
+        )
+
+        if order.payment_status != WholesaleOrder.PaymentStatus.PAID:
+            raise ValidationError({
+                "payment": "The order must be paid before generating QR labels."
+            })
+
+        if order.status != WholesaleOrder.Status.PROCESSING:
+            raise ValidationError({
+                "status": (
+                    "QR labels can only be generated "
+                    "for processing orders."
+                )
+            })
+
+        items = list(
+            WholesaleOrderItem.objects
+            .select_for_update()
+            .filter(order=order)
+            .order_by("pk")
+        )
+
+        if not items:
+            raise ValidationError({
+                "items": "This order has no items."
+            })
+
+        labels = []
+        unrecoverable_legacy_labels = 0
+
+        for item in items:
+
+            item_labels, legacy_count = get_delivery_labels(
+                item,
+                create_missing=True,
+            )
+
+            labels.extend(item_labels)
+            unrecoverable_legacy_labels += legacy_count
+
+        response_data = {
+            "detail": "Delivery QR labels generated successfully.",
+            "order_number": str(order.order_number),
+            "status": order.status,
+            "labels": labels,
+            "unrecoverable_legacy_labels": unrecoverable_legacy_labels,
+        }
+
+        if unrecoverable_legacy_labels:
+            response_data["warning"] = (
+                "Some older QR labels cannot be restored because "
+                "their original tokens were not encrypted. "
+                "Those existing QR codes have not been revoked."
+            )
+
+        return Response(response_data)
+
+
+# ============================================================
+# SUPPLIER RESTORES EXISTING QR LABELS
+# ============================================================
+
 class SupplierOrderDeliveryQRView(APIView):
-    """Restore existing QR labels for a shipped order without changing them."""
+    """
+    Restore existing QR labels without generating new tokens.
+
+    Supports paid Processing and Shipped orders.
+    """
+
     permission_classes = [IsSupplierMember]
 
     def get(self, request, order_number):
+
         order = get_object_or_404(
             WholesaleOrder.objects.select_related("buyer"),
             order_number=order_number,
-            status=WholesaleOrder.Status.SHIPPED,
+            status__in=[
+                WholesaleOrder.Status.PROCESSING,
+                WholesaleOrder.Status.SHIPPED,
+            ],
+            payment_status=WholesaleOrder.PaymentStatus.PAID,
         )
 
         items = list(
@@ -475,10 +607,12 @@ class SupplierOrderDeliveryQRView(APIView):
         unrecoverable_legacy_labels = 0
 
         for item in items:
+
             item_labels, legacy_count = get_delivery_labels(
                 item,
                 create_missing=False,
             )
+
             labels.extend(item_labels)
             unrecoverable_legacy_labels += legacy_count
 
@@ -514,6 +648,7 @@ class BuyerDeliveryQRPreviewView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, token):
+
         token_hash = hash_delivery_token(token)
 
         delivery_token = (
@@ -541,11 +676,33 @@ class BuyerDeliveryQRPreviewView(APIView):
         item = delivery_token.item
         order = item.order
 
-        if order.status != WholesaleOrder.Status.SHIPPED:
+        if (
+            order.payment_status != WholesaleOrder.PaymentStatus.PAID
+            or order.status not in {
+                WholesaleOrder.Status.PROCESSING,
+                WholesaleOrder.Status.SHIPPED,
+            }
+        ):
             return Response(
                 {
                     "detail": (
                         "This order is not awaiting delivery confirmation."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        expected_quantity = (
+            item.quantity
+            if order.status == WholesaleOrder.Status.PROCESSING
+            else item.shipped_quantity
+        )
+
+        if not 1 <= delivery_token.unit_number <= expected_quantity:
+            return Response(
+                {
+                    "detail": (
+                        "This QR code does not match a valid order unit."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -559,6 +716,10 @@ class BuyerDeliveryQRPreviewView(APIView):
             "sku": item.sku,
             "color": item.color_name,
             "unit_number": delivery_token.unit_number,
+            "ordered_quantity": item.quantity,
+            "delivered_quantity": item.delivered_quantity,
+            "expected_quantity": expected_quantity,
+            "order_status": order.status,
             "detail": (
                 "Review the product and confirm receipt "
                 "only after receiving it."
@@ -579,10 +740,10 @@ class BuyerDeliveryQRConfirmView(APIView):
 
     @transaction.atomic
     def post(self, request, token):
+
         token_hash = hash_delivery_token(token)
 
-        # Read IDs first without locking. The actual locks below
-        # always follow the shipment/reissue lock order.
+        # Read IDs first without locking.
         token_reference = (
             WholesaleOrderDeliveryToken.objects
             .filter(token_hash=token_hash)
@@ -595,14 +756,14 @@ class BuyerDeliveryQRConfirmView(APIView):
                 "detail": "This QR code is invalid."
             })
 
-        # Lock order first, matching shipment and QR reissue.
+        # Lock order first.
         order = (
             WholesaleOrder.objects
             .select_for_update()
             .get(pk=token_reference["item__order_id"])
         )
 
-        # Then lock the item.
+        # Lock item second.
         item = (
             WholesaleOrderItem.objects
             .select_for_update()
@@ -612,8 +773,7 @@ class BuyerDeliveryQRConfirmView(APIView):
             )
         )
 
-        # Finally lock and re-read the token. This catches a token
-        # revoked by a concurrent QR reissue while we waited.
+        # Lock token third and re-read it.
         delivery_token = (
             WholesaleOrderDeliveryToken.objects
             .select_for_update()
@@ -629,7 +789,7 @@ class BuyerDeliveryQRConfirmView(APIView):
                 "detail": "This QR code is invalid."
             })
 
-        # Verify that the logged-in buyer owns this order.
+        # Verify buyer ownership.
         buyer = request.user.business_buyer_account
 
         if order.buyer_id != buyer.pk:
@@ -650,17 +810,42 @@ class BuyerDeliveryQRConfirmView(APIView):
                 )
             })
 
-        if order.status != WholesaleOrder.Status.SHIPPED:
+        if order.payment_status != WholesaleOrder.PaymentStatus.PAID:
+            raise ValidationError({
+                "payment": "This order has not been paid."
+            })
+
+        if order.status not in {
+            WholesaleOrder.Status.PROCESSING,
+            WholesaleOrder.Status.SHIPPED,
+        }:
             raise ValidationError({
                 "status": (
                     "This order is not awaiting delivery confirmation."
                 )
             })
 
-        if item.delivered_quantity >= item.shipped_quantity:
+        # Processing orders use ordered quantity.
+        # Shipped orders use shipped quantity.
+        is_processing_delivery = (
+            order.status == WholesaleOrder.Status.PROCESSING
+        )
+
+        expected_quantity = (
+            item.quantity
+            if is_processing_delivery
+            else item.shipped_quantity
+        )
+
+        if not 1 <= delivery_token.unit_number <= expected_quantity:
+            raise ValidationError({
+                "detail": "This QR code does not match a valid order unit."
+            })
+
+        if item.delivered_quantity >= expected_quantity:
             raise ValidationError({
                 "detail": (
-                    "All shipped units of this product "
+                    "All units of this product "
                     "have already been confirmed."
                 )
             })
@@ -670,25 +855,57 @@ class BuyerDeliveryQRConfirmView(APIView):
         # Consume this unique QR token.
         delivery_token.used_at = now
         delivery_token.confirmed_by = request.user
+
         delivery_token.save(
             update_fields=["used_at", "confirmed_by"]
         )
 
-        # Count exactly one delivered unit.
+        # Confirm exactly one delivered unit.
         item.delivered_quantity += 1
-        item.save(update_fields=["delivered_quantity"])
 
-        # Check every item in the order.
+        item.save(
+            update_fields=["delivered_quantity"]
+        )
+
+        # Check whether all units of all products have been confirmed.
+        expected_field = (
+            "quantity"
+            if is_processing_delivery
+            else "shipped_quantity"
+        )
+
         remaining_items = WholesaleOrderItem.objects.filter(
             order=order,
-            delivered_quantity__lt=F("shipped_quantity"),
+            delivered_quantity__lt=F(expected_field),
         )
 
         all_items_delivered = not remaining_items.exists()
 
-        # Complete the order only after every shipped unit
-        # has been explicitly confirmed.
         if all_items_delivered:
+
+            # Processing order:
+            # Inventory has not yet been deducted.
+            # Deduct inventory exactly once, after the final confirmation.
+            #
+            # Shipped order:
+            # Inventory was already deducted by the shipment workflow.
+            # Never deduct it again.
+            if is_processing_delivery:
+                ship_order_inventory(order)
+
+                # Set shipped quantities for reporting consistency.
+                # This does not change the order status to SHIPPED.
+                WholesaleOrderItem.objects.filter(
+                    order=order,
+                ).update(
+                    shipped_quantity=F("quantity")
+                )
+
+                # Refresh the current item's shipped quantity for response.
+                item.refresh_from_db(
+                    fields=["shipped_quantity", "delivered_quantity"]
+                )
+
             record_order_status_change(
                 order,
                 WholesaleOrder.Status.DELIVERED,
@@ -696,7 +913,10 @@ class BuyerDeliveryQRConfirmView(APIView):
             )
 
             order.status = WholesaleOrder.Status.DELIVERED
-            order.save(update_fields=["status", "updated_at"])
+
+            order.save(
+                update_fields=["status", "updated_at"]
+            )
 
             queue_buyer_order_event(
                 order,
@@ -709,10 +929,13 @@ class BuyerDeliveryQRConfirmView(APIView):
             "order_number": str(order.order_number),
             "product_name": item.product_name,
             "delivered_quantity": item.delivered_quantity,
+            "ordered_quantity": item.quantity,
+            "expected_quantity": expected_quantity,
             "shipped_quantity": item.shipped_quantity,
             "order_status": order.status,
             "order_delivered": all_items_delivered,
         })
+
 
 # ============================================================
 # BUYER ORDER LIST AND CREATE
@@ -734,6 +957,7 @@ class BuyerOrderListCreateView(generics.ListAPIView):
 
     @method_decorator(csrf_protect)
     def post(self, request):
+
         serializer = BuyerWholesaleOrderCreateSerializer(
             data=request.data
         )
@@ -785,6 +1009,7 @@ class BuyerOrderCancelView(APIView):
     ]
 
     def post(self, request, order_number):
+
         order = cancel_order_with_chapa(
             order_number,
             buyer=request.user.business_buyer_account,
