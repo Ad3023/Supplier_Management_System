@@ -409,7 +409,7 @@ export default function SupplierOrdersPage({
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
-        format: [80, 110],
+        format: [100, 150],
       })
 
       for (
@@ -427,7 +427,7 @@ export default function SupplierOrdersPage({
         )
 
         if (index > 0) {
-          pdf.addPage([80, 110], 'portrait')
+          pdf.addPage([100, 150], 'portrait')
         }
 
         pdf.addImage(
@@ -435,8 +435,8 @@ export default function SupplierOrdersPage({
           'PNG',
           4,
           4,
-          72,
-          102
+          92,
+          142
         )
       }
 
@@ -523,7 +523,7 @@ export default function SupplierOrdersPage({
                   <h3>{order.buyer_company_name}</h3>
 
                   <p>
-                    {order.buyer_email} ·{' '}
+                    {order.buyer_email} Â·{' '}
                     {new Date(
                       order.created_at
                     ).toLocaleString()}
@@ -711,9 +711,14 @@ export default function SupplierOrdersPage({
                             data-order-number={order.order_number}
                             key={`${order.order_number}-${label.token}`}
                           >
-                            <strong>
-                              {order.buyer_company_name || 'Buyer'}
-                            </strong>
+                            <div className="supplier-qr-brand">
+  <strong>SUPPLIER DELIVERY RECEIPT</strong>
+  <span>PRODUCT IDENTIFICATION LABEL</span>
+</div>
+
+<strong className="supplier-qr-buyer">
+  {order.buyer_company_name || 'Buyer'}
+</strong>
 
                             <span>
                               Product: {label.product_name}
@@ -739,7 +744,7 @@ export default function SupplierOrdersPage({
 
                             <QRCode
                               value={qrUrl}
-                              size={144}
+                              size={220}
                             />
                           </article>
                         )
