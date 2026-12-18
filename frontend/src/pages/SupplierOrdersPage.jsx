@@ -196,6 +196,16 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     }
   }
 
+  function handleQrAction(order) {
+    const savedLabels = qrLabels[order.order_number]
+
+    if (savedLabels?.length) {
+      downloadQrLabels(order)
+      return
+    }
+
+    generateQrLabels(order)
+  }
   function fulfillmentAction(order) {
     if (order.status === 'awaiting_payment') {
       return (
@@ -566,6 +576,7 @@ export default function SupplierOrdersPage({ title = 'Purchase orders' }) {
     </section>
   )
 }
+
 
 
 
