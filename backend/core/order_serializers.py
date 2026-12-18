@@ -117,17 +117,13 @@ class WholesaleOrderItemSerializer(serializers.ModelSerializer):
         if not product or not product.image:
             return None
 
-        image_name = product.image.name
-
-        if not image_name:
+        try:
+            image_url = product.image.url
+        except (ValueError, OSError):
             return None
 
-        if image_name.startswith(("http://", "https://")):
-            return image_name
-
-        from .catalog_serializers import ProductImageStorage
-
-        image_url = ProductImageStorage().url(image_name)
+        if image_url.startswith(("http://", "https://")):
+            return image_url
 
         request = self.context.get("request")
 
@@ -135,7 +131,6 @@ class WholesaleOrderItemSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(image_url)
 
         return image_url
-
 
 class BuyerWholesaleOrderSerializer(serializers.ModelSerializer):
     items = WholesaleOrderItemSerializer(many=True, read_only=True)
