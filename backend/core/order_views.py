@@ -637,11 +637,18 @@ class SupplierOrderDeliveryQRView(APIView):
 # BUYER QR PREVIEW
 # ============================================================
 
+# ============================================================
+# BUYER QR PREVIEW
+# ============================================================
+
 class BuyerDeliveryQRPreviewView(APIView):
     """
     Public GET endpoint.
 
-    Opening or scanning a QR code never confirms delivery.
+    Scanning a QR code only displays delivery information.
+    It never confirms delivery.
+
+    Only SHIPPED orders can be previewed.
     """
 
     authentication_classes = []
@@ -676,33 +683,44 @@ class BuyerDeliveryQRPreviewView(APIView):
         item = delivery_token.item
         order = item.order
 
-        if (
-            order.payment_status != WholesaleOrder.PaymentStatus.PAID
-            or order.status not in {
-                WholesaleOrder.Status.PROCESSING,
-                WholesaleOrder.Status.SHIPPED,
-            }
-        ):
+        if order.payment_status != WholesaleOrder.PaymentStatus.PAID:
+            return Response(
+                {
+                    "detail": "This order has not been paid."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if order.status != WholesaleOrder.Status.SHIPPED:
             return Response(
                 {
                     "detail": (
-                        "This order is not awaiting delivery confirmation."
+                        "This order must be shipped before "
+                        "delivery confirmation is available."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        expected_quantity = (
-            item.quantity
-            if order.status == WholesaleOrder.Status.PROCESSING
-            else item.shipped_quantity
-        )
+        expected_quantity = item.shipped_quantity
 
         if not 1 <= delivery_token.unit_number <= expected_quantity:
             return Response(
                 {
                     "detail": (
-                        "This QR code does not match a valid order unit."
+                        "This QR code does not match a valid "
+                        "shipped product unit."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if item.delivered_quantity >= expected_quantity:
+            return Response(
+                {
+                    "detail": (
+                        "All units of this product "
+                        "have already been confirmed."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -717,15 +735,20 @@ class BuyerDeliveryQRPreviewView(APIView):
             "color": item.color_name,
             "unit_number": delivery_token.unit_number,
             "ordered_quantity": item.quantity,
+            "shipped_quantity": item.shipped_quantity,
             "delivered_quantity": item.delivered_quantity,
             "expected_quantity": expected_quantity,
             "order_status": order.status,
             "detail": (
-                "Review the product and confirm receipt "
-                "only after receiving it."
+                "Review the product details. "
+                "Confirm receipt only after physically receiving "
+                "this product unit."
             ),
         })
 
+# ============================================================
+# BUYER CONFIRMS DELIVERY
+# ============================================================
 
 # ============================================================
 # BUYER CONFIRMS DELIVERY
@@ -733,6 +756,19 @@ class BuyerDeliveryQRPreviewView(APIView):
 
 @method_decorator(csrf_protect, name="dispatch")
 class BuyerDeliveryQRConfirmView(APIView):
+    """
+    Authenticated business buyer confirms receipt of one shipped unit.
+
+    Important:
+    - Scanning never confirms delivery.
+    - Buyer must explicitly submit confirmation.
+    - One QR token confirms exactly one unit.
+    - Each QR token can only be consumed once.
+    - Inventory is NOT deducted here.
+    - Order becomes DELIVERED only after every shipped unit
+      across all order items has been confirmed.
+    """
+
     permission_classes = [
         IsAuthenticated,
         IsBusinessBuyer,
@@ -743,11 +779,17 @@ class BuyerDeliveryQRConfirmView(APIView):
 
         token_hash = hash_delivery_token(token)
 
-        # Read IDs first without locking.
+        # ----------------------------------------------------
+        # 1. Find token references before acquiring locks.
+        # ----------------------------------------------------
+
         token_reference = (
             WholesaleOrderDeliveryToken.objects
             .filter(token_hash=token_hash)
-            .values("item_id", "item__order_id")
+            .values(
+                "item_id",
+                "item__order_id",
+            )
             .first()
         )
 
@@ -756,14 +798,20 @@ class BuyerDeliveryQRConfirmView(APIView):
                 "detail": "This QR code is invalid."
             })
 
-        # Lock order first.
+        # ----------------------------------------------------
+        # 2. Lock order first.
+        # ----------------------------------------------------
+
         order = (
             WholesaleOrder.objects
             .select_for_update()
             .get(pk=token_reference["item__order_id"])
         )
 
-        # Lock item second.
+        # ----------------------------------------------------
+        # 3. Lock product order item second.
+        # ----------------------------------------------------
+
         item = (
             WholesaleOrderItem.objects
             .select_for_update()
@@ -773,7 +821,10 @@ class BuyerDeliveryQRConfirmView(APIView):
             )
         )
 
-        # Lock token third and re-read it.
+        # ----------------------------------------------------
+        # 4. Lock QR token third.
+        # ----------------------------------------------------
+
         delivery_token = (
             WholesaleOrderDeliveryToken.objects
             .select_for_update()
@@ -789,57 +840,66 @@ class BuyerDeliveryQRConfirmView(APIView):
                 "detail": "This QR code is invalid."
             })
 
-        # Verify buyer ownership.
+        # ----------------------------------------------------
+        # 5. Verify buyer ownership.
+        # ----------------------------------------------------
+
         buyer = request.user.business_buyer_account
 
         if order.buyer_id != buyer.pk:
             raise PermissionDenied(
-                "You are not authorized to confirm delivery for this order."
+                "You are not authorized to confirm delivery "
+                "for this order."
             )
+
+        # ----------------------------------------------------
+        # 6. Verify token has not already been consumed.
+        # ----------------------------------------------------
 
         if delivery_token.used_at is not None:
             raise ValidationError({
-                "detail": "This QR code has already been confirmed."
+                "detail": (
+                    "This QR code has already been confirmed."
+                )
             })
 
         if delivery_token.revoked_at is not None:
             raise ValidationError({
                 "detail": (
                     "This QR code has expired. "
-                    "Ask the supplier for a new label."
+                    "Ask the supplier for a valid label."
                 )
             })
+
+        # ----------------------------------------------------
+        # 7. Verify payment and shipment.
+        # ----------------------------------------------------
 
         if order.payment_status != WholesaleOrder.PaymentStatus.PAID:
             raise ValidationError({
                 "payment": "This order has not been paid."
             })
 
-        if order.status not in {
-            WholesaleOrder.Status.PROCESSING,
-            WholesaleOrder.Status.SHIPPED,
-        }:
+        if order.status != WholesaleOrder.Status.SHIPPED:
             raise ValidationError({
                 "status": (
-                    "This order is not awaiting delivery confirmation."
+                    "Delivery can only be confirmed after "
+                    "the supplier has shipped the order."
                 )
             })
 
-        # Processing orders use ordered quantity.
-        # Shipped orders use shipped quantity.
-        is_processing_delivery = (
-            order.status == WholesaleOrder.Status.PROCESSING
-        )
+        # ----------------------------------------------------
+        # 8. Verify this QR represents a valid shipped unit.
+        # ----------------------------------------------------
 
-        expected_quantity = (
-            item.quantity
-            if is_processing_delivery
-            else item.shipped_quantity
-        )
+        expected_quantity = item.shipped_quantity
 
         if not 1 <= delivery_token.unit_number <= expected_quantity:
             raise ValidationError({
-                "detail": "This QR code does not match a valid order unit."
+                "detail": (
+                    "This QR code does not match a valid "
+                    "shipped product unit."
+                )
             })
 
         if item.delivered_quantity >= expected_quantity:
@@ -852,59 +912,49 @@ class BuyerDeliveryQRConfirmView(APIView):
 
         now = timezone.now()
 
-        # Consume this unique QR token.
+        # ----------------------------------------------------
+        # 9. Consume this QR token.
+        # ----------------------------------------------------
+
         delivery_token.used_at = now
         delivery_token.confirmed_by = request.user
 
         delivery_token.save(
-            update_fields=["used_at", "confirmed_by"]
+            update_fields=[
+                "used_at",
+                "confirmed_by",
+            ]
         )
 
-        # Confirm exactly one delivered unit.
+        # ----------------------------------------------------
+        # 10. Confirm exactly one product unit.
+        # ----------------------------------------------------
+
         item.delivered_quantity += 1
 
         item.save(
             update_fields=["delivered_quantity"]
         )
 
-        # Check whether all units of all products have been confirmed.
-        expected_field = (
-            "quantity"
-            if is_processing_delivery
-            else "shipped_quantity"
-        )
+        # ----------------------------------------------------
+        # 11. Check all items against their shipped quantities.
+        # ----------------------------------------------------
 
         remaining_items = WholesaleOrderItem.objects.filter(
             order=order,
-            delivered_quantity__lt=F(expected_field),
+            delivered_quantity__lt=F("shipped_quantity"),
         )
 
         all_items_delivered = not remaining_items.exists()
 
+        # ----------------------------------------------------
+        # 12. Mark order delivered only when everything is received.
+        # ----------------------------------------------------
+
         if all_items_delivered:
 
-            # Processing order:
-            # Inventory has not yet been deducted.
-            # Deduct inventory exactly once, after the final confirmation.
-            #
-            # Shipped order:
-            # Inventory was already deducted by the shipment workflow.
-            # Never deduct it again.
-            if is_processing_delivery:
-                ship_order_inventory(order)
-
-                # Set shipped quantities for reporting consistency.
-                # This does not change the order status to SHIPPED.
-                WholesaleOrderItem.objects.filter(
-                    order=order,
-                ).update(
-                    shipped_quantity=F("quantity")
-                )
-
-                # Refresh the current item's shipped quantity for response.
-                item.refresh_from_db(
-                    fields=["shipped_quantity", "delivered_quantity"]
-                )
+            # Inventory was already deducted during shipment.
+            # Never deduct inventory again here.
 
             record_order_status_change(
                 order,
@@ -915,7 +965,10 @@ class BuyerDeliveryQRConfirmView(APIView):
             order.status = WholesaleOrder.Status.DELIVERED
 
             order.save(
-                update_fields=["status", "updated_at"]
+                update_fields=[
+                    "status",
+                    "updated_at",
+                ]
             )
 
             queue_buyer_order_event(
@@ -924,19 +977,23 @@ class BuyerDeliveryQRConfirmView(APIView):
                 occurred_at=now,
             )
 
+        # ----------------------------------------------------
+        # 13. Return confirmation result.
+        # ----------------------------------------------------
+
         return Response({
             "detail": "Delivery confirmed successfully.",
             "order_number": str(order.order_number),
             "product_name": item.product_name,
+            "sku": item.sku,
+            "unit_number": delivery_token.unit_number,
             "delivered_quantity": item.delivered_quantity,
             "ordered_quantity": item.quantity,
-            "expected_quantity": expected_quantity,
             "shipped_quantity": item.shipped_quantity,
+            "expected_quantity": expected_quantity,
             "order_status": order.status,
             "order_delivered": all_items_delivered,
         })
-
-
 # ============================================================
 # BUYER ORDER LIST AND CREATE
 # ============================================================
