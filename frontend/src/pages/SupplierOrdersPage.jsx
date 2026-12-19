@@ -419,40 +419,77 @@ export default function SupplierOrdersPage({
         format: [70, 100],
       })
 
-      for (
-        let index = 0;
-        index < matchingLabels.length;
-        index += 1
-      ) {
-        const canvas = await html2canvas(
-          matchingLabels[index],
-          {
-            scale: 3,
-            backgroundColor: '#ffffff',
-            useCORS: true,
-          }
+      await document.fonts.ready
+
+      for (let index = 0; index < matchingLabels.length; index += 1) {
+        const element = matchingLabels[index]
+
+        const images = Array.from(element.querySelectorAll('img'))
+
+        await Promise.all(
+          images.map((img) => {
+            if (img.complete) return Promise.resolve()
+
+            return new Promise((resolve) => {
+              img.addEventListener('load', resolve, { once: true })
+              img.addEventListener('error', resolve, { once: true })
+            })
+          })
         )
+
+        const canvas = await html2canvas(element, {
+          scale: 4,
+          backgroundColor: '#ffffff',
+          useCORS: true,
+          allowTaint: false,
+          logging: false,
+          imageTimeout: 15000,
+          scrollX: 0,
+          scrollY: 0,
+        })
+
+        if (!canvas.width || !canvas.height) {
+          throw new Error('The QR label could not be captured.')
+        }
 
         if (index > 0) {
           pdf.addPage([70, 100], 'portrait')
         }
 
+        const pageWidth = 70
+        const pageHeight = 100
+        const margin = 2
+
+        const availableWidth = pageWidth - margin * 2
+        const availableHeight = pageHeight - margin * 2
+
+        const scale = Math.min(
+          availableWidth / canvas.width,
+          availableHeight / canvas.height
+        )
+
+        const imageWidth = canvas.width * scale
+        const imageHeight = canvas.height * scale
+
+        const x = (pageWidth - imageWidth) / 2
+        const y = (pageHeight - imageHeight) / 2
+
         pdf.addImage(
           canvas.toDataURL('image/png'),
           'PNG',
-          2,
-          2,
-          66,
-          96
+          x,
+          y,
+          imageWidth,
+          imageHeight
         )
       }
 
-      pdf.save(
-        `QR-Labels-${order.order_number}.pdf`
-      )
-    } catch {
+      pdf.save(`QR-Labels-${order.order_number}.pdf`)
+    } catch (error) {
+      console.error('QR PDF generation failed:', error)
+
       setError(
-        'Could not create the QR PDF. Please try printing instead.'
+        'Could not create the complete QR PDF. Please try printing instead.'
       )
     } finally {
       setBusyOrder(null)

@@ -3647,3 +3647,40 @@ table {
     width: 100%;
   }
 }
+
+/* QR LABEL VISIBILITY AND SCANNING IMPROVEMENTS */
+.supplier-qr-label {
+  height: auto;
+  min-height: 100mm;
+  max-height: none;
+  overflow: visible;
+}
+
+.supplier-qr-label svg {
+  box-sizing: content-box;
+  width: 34mm;
+  height: 34mm;
+  padding: 2mm;
+  margin: 1mm auto;
+  background: #ffffff;
+  flex: 0 0 auto;
+}
+
+@media print {
+  .supplier-qr-label {
+    height: auto;
+    min-height: 100mm;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .supplier-qr-label svg {
+    width: 34mm;
+    height: 34mm;
+    padding: 2mm;
+    margin: 1mm auto;
+    background: #ffffff;
+    flex: 0 0 auto;
+  }
+}
+/* END QR LABEL VISIBILITY IMPROVEMENTS */
