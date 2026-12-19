@@ -660,8 +660,8 @@ export default function SupplierOrdersPage({
                       <h4>Product QR labels</h4>
                       <p>
                         {qrLabels[order.order_number].length}{' '}
-                        labels available. Attach each label to
-                        its matching product unit.
+                        product labels available. Attach each label to
+                        its matching product.
                       </p>
                     </div>
 
@@ -788,7 +788,7 @@ export default function SupplierOrdersPage({
                             )}
 
                             <span>
-                              Unit {label.unit_number}
+                              Quantity: {label.quantity || label.shipped_quantity || label.ordered_quantity || 1}
                             </span>
 
                             <small>

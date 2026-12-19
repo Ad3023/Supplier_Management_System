@@ -91,96 +91,72 @@ def decrypt_delivery_token(encrypted_token):
 
 def get_delivery_labels(item, create_missing=False):
     """
-    Restore existing active QR labels or create missing labels.
+    Return exactly one recoverable QR label per order item (product line).
 
-    Processing orders use ordered quantity.
-    Shipped orders use shipped quantity.
-
-    Existing active tokens are reused.
-    Confirmed units are never reissued.
-    Legacy tokens without encrypted values are preserved, not replaced.
+    A QR represents the whole quantity for this product, not an individual
+    unit. Existing active tokens are reused where possible. Historical
+    per-unit tokens remain valid, but confirming any one token marks the
+    entire shipped quantity for this product as delivered.
     """
-
     if item.order.status == WholesaleOrder.Status.PROCESSING:
         target_quantity = item.quantity
-
     elif item.order.status == WholesaleOrder.Status.SHIPPED:
         target_quantity = item.shipped_quantity
-
     else:
         return [], 0
 
+    if target_quantity <= 0 or item.delivered_quantity >= target_quantity:
+        return [], 0
+
     delivery_tokens = list(
-        WholesaleOrderDeliveryToken.objects.filter(
-            item=item,
-        ).order_by("unit_number", "id")
+        WholesaleOrderDeliveryToken.objects.filter(item=item)
+        .order_by("unit_number", "id")
     )
+    active_tokens = [
+        token for token in delivery_tokens
+        if token.used_at is None and token.revoked_at is None
+    ]
 
-    confirmed_unit_numbers = {
-        token.unit_number
-        for token in delivery_tokens
-        if token.used_at is not None
-    }
-
-    active_tokens_by_unit = {}
-
-    for delivery_token in delivery_tokens:
-        if (
-            delivery_token.used_at is None
-            and delivery_token.revoked_at is None
-        ):
-            active_tokens_by_unit.setdefault(
-                delivery_token.unit_number,
-                delivery_token,
-            )
-
-    labels = []
-    unrecoverable_legacy_labels = 0
-
-    for unit_number in range(1, target_quantity + 1):
-
-        if unit_number in confirmed_unit_numbers:
+    # Reuse a recoverable active token, including an older per-unit token.
+    for existing_token in active_tokens:
+        if not existing_token.encrypted_token:
             continue
+        token = decrypt_delivery_token(existing_token.encrypted_token)
+        if token:
+            return [{
+                "unit_number": 1,
+                "quantity": target_quantity,
+                "ordered_quantity": item.quantity,
+                "shipped_quantity": item.shipped_quantity,
+                "delivered_quantity": item.delivered_quantity,
+                "product_name": item.product_name,
+                "sku": item.sku,
+                "color": item.color_name,
+                "token": token,
+            }], 0
 
-        existing_token = active_tokens_by_unit.get(unit_number)
-
-        if existing_token is not None:
-
-            if not existing_token.encrypted_token:
-                unrecoverable_legacy_labels += 1
-                continue
-
-            token = decrypt_delivery_token(
-                existing_token.encrypted_token
-            )
-
-            if token is None:
-                unrecoverable_legacy_labels += 1
-                continue
-
-        elif create_missing:
-
-            token = secrets.token_urlsafe(32)
-
-            WholesaleOrderDeliveryToken.objects.create(
-                item=item,
-                unit_number=unit_number,
-                token_hash=hash_delivery_token(token),
-                encrypted_token=encrypt_delivery_token(token),
-            )
-
-        else:
-            continue
-
-        labels.append({
-            "unit_number": unit_number,
+    if create_missing:
+        token = secrets.token_urlsafe(32)
+        WholesaleOrderDeliveryToken.objects.create(
+            item=item,
+            unit_number=1,
+            token_hash=hash_delivery_token(token),
+            encrypted_token=encrypt_delivery_token(token),
+        )
+        return [{
+            "unit_number": 1,
+            "quantity": target_quantity,
+            "ordered_quantity": item.quantity,
+            "shipped_quantity": item.shipped_quantity,
+            "delivered_quantity": item.delivered_quantity,
             "product_name": item.product_name,
             "sku": item.sku,
             "color": item.color_name,
             "token": token,
-        })
+        }], 0
 
-    return labels, unrecoverable_legacy_labels
+    # Count one unrecoverable label for this product, not every old unit QR.
+    return [], 1 if active_tokens else 0
 
 
 # ============================================================
@@ -705,17 +681,6 @@ class BuyerDeliveryQRPreviewView(APIView):
 
         expected_quantity = item.shipped_quantity
 
-        if not 1 <= delivery_token.unit_number <= expected_quantity:
-            return Response(
-                {
-                    "detail": (
-                        "This QR code does not match a valid "
-                        "shipped product unit."
-                    )
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         if item.delivered_quantity >= expected_quantity:
             return Response(
                 {
@@ -734,7 +699,8 @@ class BuyerDeliveryQRPreviewView(APIView):
             "product_name": item.product_name,
             "sku": item.sku,
             "color": item.color_name,
-            "unit_number": delivery_token.unit_number,
+            "unit_number": 1,
+            "quantity": expected_quantity,
             "ordered_quantity": item.quantity,
             "shipped_quantity": item.shipped_quantity,
             "delivered_quantity": item.delivered_quantity,
@@ -743,7 +709,7 @@ class BuyerDeliveryQRPreviewView(APIView):
             "detail": (
                 "Review the product details. "
                 "Confirm receipt only after physically receiving "
-                "this product unit."
+                "the full shipped quantity of this product."
             ),
         })
 
@@ -758,16 +724,11 @@ class BuyerDeliveryQRPreviewView(APIView):
 @method_decorator(csrf_protect, name="dispatch")
 class BuyerDeliveryQRConfirmView(APIView):
     """
-    Authenticated business buyer confirms receipt of one shipped unit.
+    Authenticated business buyer confirms receipt of one product line.
 
-    Important:
-    - Scanning never confirms delivery.
-    - Buyer must explicitly submit confirmation.
-    - One QR token confirms exactly one unit.
-    - Each QR token can only be consumed once.
-    - Inventory is NOT deducted here.
-    - Order becomes DELIVERED only after every shipped unit
-      across all order items has been confirmed.
+    Scanning never confirms delivery. One QR token confirms the complete
+    shipped quantity for its product line. Inventory is not deducted here.
+    The order becomes DELIVERED only after every product line is confirmed.
     """
 
     permission_classes = [
@@ -890,18 +851,10 @@ class BuyerDeliveryQRConfirmView(APIView):
             })
 
         # ----------------------------------------------------
-        # 8. Verify this QR represents a valid shipped unit.
+        # 8. Verify this product still has quantity to confirm.
         # ----------------------------------------------------
 
         expected_quantity = item.shipped_quantity
-
-        if not 1 <= delivery_token.unit_number <= expected_quantity:
-            raise ValidationError({
-                "detail": (
-                    "This QR code does not match a valid "
-                    "shipped product unit."
-                )
-            })
 
         if item.delivered_quantity >= expected_quantity:
             raise ValidationError({
@@ -928,14 +881,11 @@ class BuyerDeliveryQRConfirmView(APIView):
         )
 
         # ----------------------------------------------------
-        # 10. Confirm exactly one product unit.
+        # 10. Confirm the complete shipped quantity for this product.
         # ----------------------------------------------------
 
-        item.delivered_quantity += 1
-
-        item.save(
-            update_fields=["delivered_quantity"]
-        )
+        item.delivered_quantity = expected_quantity
+        item.save(update_fields=["delivered_quantity"])
 
         # ----------------------------------------------------
         # 11. Check all items against their shipped quantities.
@@ -987,7 +937,8 @@ class BuyerDeliveryQRConfirmView(APIView):
             "order_number": str(order.order_number),
             "product_name": item.product_name,
             "sku": item.sku,
-            "unit_number": delivery_token.unit_number,
+            "unit_number": 1,
+            "quantity": expected_quantity,
             "delivered_quantity": item.delivered_quantity,
             "ordered_quantity": item.quantity,
             "shipped_quantity": item.shipped_quantity,
@@ -1044,9 +995,9 @@ class BuyerAPIDeliveryQRPreviewView(BuyerAPIBaseView, APIView):
             )
 
         expected_quantity = item.shipped_quantity
-        if not 1 <= delivery_token.unit_number <= expected_quantity:
+        if item.delivered_quantity >= expected_quantity:
             return Response(
-                {"detail": "This QR code does not match a valid shipped unit."},
+                {"detail": "This product has already been confirmed."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1057,7 +1008,8 @@ class BuyerAPIDeliveryQRPreviewView(BuyerAPIBaseView, APIView):
             "product_name": item.product_name,
             "sku": item.sku,
             "color": item.color_name,
-            "unit_number": delivery_token.unit_number,
+            "unit_number": 1,
+            "quantity": expected_quantity,
             "ordered_quantity": item.quantity,
             "shipped_quantity": item.shipped_quantity,
             "delivered_quantity": item.delivered_quantity,
@@ -1106,7 +1058,8 @@ class BuyerAPIDeliveryQRConfirmView(BuyerAPIBaseView, APIView):
         )
         if delivery_token is None:
             raise ValidationError({"detail": "This QR code is invalid."})
-            buyer = request.auth
+
+        buyer = request.auth
         if order.buyer_id != buyer.pk:
             return Response(
                 {"detail": "You are not authorized to confirm delivery for this order."},
@@ -1126,8 +1079,6 @@ class BuyerAPIDeliveryQRConfirmView(BuyerAPIBaseView, APIView):
             })
 
         expected_quantity = item.shipped_quantity
-        if not 1 <= delivery_token.unit_number <= expected_quantity:
-            raise ValidationError({"detail": "This QR code does not match a valid shipped unit."})
         if item.delivered_quantity >= expected_quantity:
             raise ValidationError({"detail": "All units of this product have already been confirmed."})
 
@@ -1137,7 +1088,8 @@ class BuyerAPIDeliveryQRConfirmView(BuyerAPIBaseView, APIView):
         delivery_token.confirmed_by = buyer.user
         delivery_token.save(update_fields=["used_at", "confirmed_by"])
 
-        item.delivered_quantity += 1
+        # One QR represents the complete shipped quantity for this product.
+        item.delivered_quantity = expected_quantity
         item.save(update_fields=["delivered_quantity"])
 
         remaining_items = WholesaleOrderItem.objects.filter(
@@ -1166,7 +1118,8 @@ class BuyerAPIDeliveryQRConfirmView(BuyerAPIBaseView, APIView):
             "order_number": str(order.order_number),
             "product_name": item.product_name,
             "sku": item.sku,
-            "unit_number": delivery_token.unit_number,
+            "unit_number": 1,
+            "quantity": expected_quantity,
             "delivered_quantity": item.delivered_quantity,
             "ordered_quantity": item.quantity,
             "shipped_quantity": item.shipped_quantity,
