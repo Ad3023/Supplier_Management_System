@@ -734,8 +734,6 @@ export default function SupplierOrdersPage({
                   <div className="supplier-qr-label-grid">
                     {qrLabels[order.order_number].map(
                       (label) => {
-                        const qrUrl =
-                          `${window.location.origin}/buyer/delivery/${encodeURIComponent(label.token)}`
                         const normalize = (value) =>
                           String(value || '').trim().toLowerCase()
 
@@ -829,7 +827,7 @@ export default function SupplierOrdersPage({
                             </small>
 
                             <QRCode
-                              value={qrUrl}
+                              value={label.token}
                               size={220}
                             />
                           </article>
