@@ -1,7 +1,5 @@
 ﻿import { useEffect, useState } from 'react'
 import QRCode from 'react-qr-code'
-import html2canvas from 'html2canvas'
-import { jsPDF } from 'jspdf'
 import {
   getApiErrorMessage,
   getSupplierOrders,
@@ -38,6 +36,29 @@ function ProductPhoto({ image, name }) {
       onError={() => setImageFailed(true)}
     />
   )
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function buildQrSvgMarkup(value, size = 220) {
+  // react-qr-code renders an <svg>; read the already-rendered SVG
+  // from the DOM if available, otherwise fall back to a placeholder.
+  const svg = document.querySelector(
+    `svg[data-qr-token="${CSS.escape(String(value))}"]`
+  )
+
+  if (svg) {
+    return svg.outerHTML
+  }
+
+  return `<div style="font-size:12px;color:#b00;">QR unavailable</div>`
 }
 
 export default function SupplierOrdersPage({
@@ -389,126 +410,271 @@ export default function SupplierOrdersPage({
     return null
   }
 
-  function printLabels() {
-    window.print()
-  }
+  // Build a clean, isolated print document for the order's QR labels.
+  // Printing (or "Save as PDF" in the print dialog) avoids html2canvas
+  // clipping, so the QR code is never cut.
+  function printLabels(order) {
+    const labels = qrLabels[order.order_number] || []
 
-  async function downloadQrLabels(order) {
-    const labels = document.querySelectorAll(
-      '.supplier-qr-label'
-    )
-
-    const matchingLabels = Array.from(labels).filter(
-      (element) =>
-        element.dataset.orderNumber ===
-        String(order.order_number)
-    )
-
-    if (!matchingLabels.length) {
-      setError('No QR labels are available to download.')
+    if (!labels.length) {
+      setError('No QR labels are available to print.')
       return
     }
 
-    setError('')
-    setBusyOrder(order.order_number)
+    // Reuse the same matching logic as the on-screen labels so the
+    // product photo shown on the label matches the printed one.
+    const items = order.items || []
 
-    try {
-      // Larger page so the full label (photo + text + QR) fits
-      // without being cropped or shrunk into unreadable size.
-      const pageWidth = 100
-      const pageHeight = 150
-      const margin = 4
+    const labelHtml = labels.map((label) => {
+      const normalize = (value) =>
+        String(value || '').trim().toLowerCase()
 
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: [pageWidth, pageHeight],
-      })
+      const labelSku = normalize(label.sku)
+      const labelName = normalize(label.product_name)
+      const labelColor = normalize(label.color)
 
-      await document.fonts.ready
+      const matchingItem = [...items]
+        .filter((item) => {
+          const skuMatch =
+            labelSku &&
+            [item.sku, item.variant_sku].some(
+              (sku) => normalize(sku) === labelSku
+            )
 
-      for (let index = 0; index < matchingLabels.length; index += 1) {
-        const element = matchingLabels[index]
+          const nameMatch =
+            labelName &&
+            normalize(item.product_name) === labelName
 
-        // Wait for every <img> inside the label to finish loading.
-        const images = Array.from(element.querySelectorAll('img'))
+          return skuMatch || nameMatch
+        })
+        .sort((a, b) => {
+          const score = (item) => {
+            let value = 0
 
-        await Promise.all(
-          images.map((img) => {
-            if (img.complete && img.naturalWidth > 0) {
-              return Promise.resolve()
+            if (
+              labelSku &&
+              [item.sku, item.variant_sku].some(
+                (sku) => normalize(sku) === labelSku
+              )
+            ) value += 4
+
+            if (
+              labelName &&
+              normalize(item.product_name) === labelName
+            ) value += 2
+
+            if (
+              labelColor &&
+              normalize(item.color_name) === labelColor
+            ) value += 3
+
+            return value
+          }
+
+          return score(b) - score(a)
+        })[0]
+
+      const qrSvg = document.querySelector(
+        `.supplier-qr-label[data-order-number="${CSS.escape(
+          String(order.order_number)
+        )}"] svg[data-qr-token="${CSS.escape(String(label.token))}"]`
+      )
+
+      const qrMarkup = qrSvg
+        ? qrSvg.outerHTML
+        : `<div style="font-size:12px;color:#b00;">QR unavailable</div>`
+
+      const photoMarkup = matchingItem?.product_image
+        ? `<img class="photo" src="${escapeHtml(matchingItem.product_image)}" alt="${escapeHtml(label.product_name || 'Product')}" />`
+        : ''
+
+      const quantity =
+        label.quantity ||
+        label.shipped_quantity ||
+        label.ordered_quantity ||
+        1
+
+      return `
+        <article class="label">
+          <div class="brand">
+            <strong>SUPPLIER DELIVERY RECEIPT</strong>
+            <span>PRODUCT IDENTIFICATION LABEL</span>
+          </div>
+
+          <strong class="buyer">
+            ${escapeHtml(order.buyer_company_name || 'Buyer')}
+          </strong>
+
+          ${photoMarkup}
+
+          <span>Product: ${escapeHtml(label.product_name || 'N/A')}</span>
+          <span>SKU: ${escapeHtml(label.sku || 'N/A')}</span>
+          ${label.color ? `<span>Color: ${escapeHtml(label.color)}</span>` : ''}
+          <span>Quantity: ${escapeHtml(quantity)}</span>
+
+          <small>Order: ${escapeHtml(order.order_number)}</small>
+
+          <div class="qr-wrap">
+            ${qrMarkup}
+          </div>
+        </article>
+      `
+    }).join('')
+
+    const printWindow = window.open('', '_blank', 'width=900,height=1000')
+
+    if (!printWindow) {
+      setError('Please allow pop-ups to print QR labels.')
+      return
+    }
+
+    printWindow.document.open()
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>QR Labels - ${escapeHtml(order.order_number)}</title>
+          <style>
+            @page {
+              size: 100mm 150mm;
+              margin: 4mm;
             }
 
-            return new Promise((resolve) => {
-              img.addEventListener('load', resolve, { once: true })
-              img.addEventListener('error', resolve, { once: true })
-            })
-          })
-        )
+            * {
+              box-sizing: border-box;
+            }
 
-        // Give the browser a frame so layout/SVG (QR) paints fully.
-        await new Promise((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve))
-        )
+            body {
+              margin: 0;
+              padding: 0;
+              font-family: Arial, Helvetica, sans-serif;
+              color: #111;
+              background: #fff;
+            }
 
-        const canvas = await html2canvas(element, {
-          scale: 4,
-          backgroundColor: '#ffffff',
-          useCORS: true,
-          allowTaint: false,
-          logging: false,
-          imageTimeout: 15000,
-          scrollX: 0,
-          scrollY: 0,
-          // Capture the element's full scroll size, not clipped viewport.
-          windowWidth: element.scrollWidth,
-          windowHeight: element.scrollHeight,
-        })
+            .labels {
+              display: flex;
+              flex-direction: column;
+              gap: 0;
+            }
 
-        if (!canvas.width || !canvas.height) {
-          throw new Error('The QR label could not be captured.')
-        }
+            .label {
+              width: 92mm;
+              min-height: 142mm;
+              padding: 4mm;
+              margin: 0 auto;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              justify-content: flex-start;
+              gap: 2mm;
+              text-align: center;
+              border: 1px dashed #999;
+              page-break-after: always;
+              break-after: page;
+              overflow: visible;
+            }
 
-        if (index > 0) {
-          pdf.addPage([pageWidth, pageHeight], 'portrait')
-        }
+            .label:last-child {
+              page-break-after: auto;
+              break-after: auto;
+            }
 
-        const availableWidth = pageWidth - margin * 2
-        const availableHeight = pageHeight - margin * 2
+            .brand {
+              display: flex;
+              flex-direction: column;
+              gap: 1mm;
+            }
 
-        // Fit by aspect ratio using the canvas's own dimensions.
-        const aspect = canvas.width / canvas.height
-        let imageWidth = availableWidth
-        let imageHeight = imageWidth / aspect
+            .brand strong {
+              font-size: 11px;
+              letter-spacing: 0.4px;
+            }
 
-        if (imageHeight > availableHeight) {
-          imageHeight = availableHeight
-          imageWidth = imageHeight * aspect
-        }
+            .brand span {
+              font-size: 8px;
+              letter-spacing: 0.3px;
+              color: #333;
+            }
 
-        const x = (pageWidth - imageWidth) / 2
-        const y = (pageHeight - imageHeight) / 2
+            .buyer {
+              font-size: 11px;
+            }
 
-        pdf.addImage(
-          canvas.toDataURL('image/png'),
-          'PNG',
-          x,
-          y,
-          imageWidth,
-          imageHeight
-        )
-      }
+            .photo {
+              width: 28mm;
+              height: 28mm;
+              object-fit: contain;
+              border: 1px solid #ddd;
+              border-radius: 6px;
+              padding: 1mm;
+            }
 
-      pdf.save(`QR-Labels-${order.order_number}.pdf`)
-    } catch (error) {
-      console.error('QR PDF generation failed:', error)
+            .label > span {
+              font-size: 10px;
+            }
 
-      setError(
-        'Could not create the complete QR PDF. Please try printing instead.'
-      )
-    } finally {
-      setBusyOrder(null)
-    }
+            .label > small {
+              font-size: 9px;
+              word-break: break-all;
+            }
+
+            .qr-wrap {
+              margin-top: 2mm;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              width: 60mm;
+              height: 60mm;
+            }
+
+            .qr-wrap svg {
+              width: 60mm !important;
+              height: 60mm !important;
+              display: block;
+              shape-rendering: crispEdges;
+            }
+
+            @media print {
+              .label {
+                border: none;
+              }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="labels">
+            ${labelHtml}
+          </div>
+
+          <script>
+            (function () {
+              var images = Array.prototype.slice.call(document.images);
+              var loaded = images.map(function (img) {
+                if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+                return new Promise(function (resolve) {
+                  img.addEventListener('load', resolve, { once: true });
+                  img.addEventListener('error', resolve, { once: true });
+                });
+              });
+
+              Promise.all(loaded).then(function () {
+                return new Promise(function (resolve) {
+                  requestAnimationFrame(function () {
+                    requestAnimationFrame(resolve);
+                  });
+                });
+              }).then(function () {
+                window.focus();
+                window.print();
+              });
+            })();
+          </script>
+        </body>
+      </html>
+    `)
+    printWindow.document.close()
   }
 
   return (
@@ -582,7 +748,7 @@ export default function SupplierOrdersPage({
                   <h3>{order.buyer_company_name}</h3>
 
                   <p>
-                    {order.buyer_email} Ã‚Â·{' '}
+                    {order.buyer_email} ·{' '}
                     {new Date(
                       order.created_at
                     ).toLocaleString()}
@@ -636,259 +802,249 @@ export default function SupplierOrdersPage({
                   className="supplier-order-details"
                   id={`order-details-${order.order_number}`}
                 >
-              <div className="supplier-order-items">
-                <h4 className="supplier-order-items-heading">
-                  Ordered products ({(order.items || []).length})
-                </h4>
+                  <div className="supplier-order-items">
+                    <h4 className="supplier-order-items-heading">
+                      Ordered products ({(order.items || []).length})
+                    </h4>
 
-                {(order.items || []).map((item, index) => (
-                  <div
-                    className="supplier-order-product"
-                    key={`${item.sku}-${index}`}
-                  >
-                    <ProductPhoto
-                      image={item.product_image}
-                      name={item.product_name}
-                    />
-
-                    <div className="supplier-order-product-info">
-                      <h4>
-                        {item.product_name || 'Product'}
-                      </h4>
-
-                      <p className="supplier-order-product-sku">
-                        SKU: {item.sku || 'N/A'}
-                      </p>
-
-                      {item.category_name && (
-                        <p>
-                          Category: {item.category_name}
-                        </p>
-                      )}
-
-                      {item.color_name && (
-                        <p>
-                          Color: {item.color_name}
-                        </p>
-                      )}
-
-                      {item.variant_sku && (
-                        <p>
-                          Variant SKU: {item.variant_sku}
-                        </p>
-                      )}
-
-                      {(order.status === 'processing' ||
-                        order.status === 'shipped' ||
-                        order.status === 'delivered') && (
-                        <p className="supplier-delivery-progress">
-                          Delivered: {item.delivered_quantity ?? 0} /{' '}
-                          {item.shipped_quantity ??
-                            item.quantity ??
-                            0}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="supplier-order-product-quantity">
-                      <span>Quantity</span>
-                      <strong>{item.quantity}</strong>
-                    </div>
-
-                    <div className="supplier-order-product-price">
-                      <span>Unit price</span>
-                      <strong>
-                        {formatPrice(
-                          item.unit_price,
-                          order.currency
-                        )}
-                      </strong>
-                    </div>
-
-                    <div className="supplier-order-product-subtotal">
-                      <span>Subtotal</span>
-                      <strong>
-                        {formatPrice(
-                          item.line_total,
-                          order.currency
-                        )}
-                      </strong>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="supplier-order-footer">
-                {order.payment_status === 'refund_required' && (
-                  <span
-                    className="form-message error"
-                    role="alert"
-                  >
-                    Chapa reports a successful payment for a
-                    cancelled order. Refund action is required.
-                  </span>
-                )}
-
-                {fulfillmentAction(order)}
-              </div>
-
-              {qrWarnings[order.order_number] && (
-                <p className="form-message error" role="alert">
-                  {qrWarnings[order.order_number]}
-                </p>
-              )}
-
-              {qrLabels[order.order_number]?.length > 0 && (
-                <div className="supplier-qr-section">
-                  <div className="supplier-qr-heading">
-                    <div>
-                      <h4>Product QR labels</h4>
-                      <p>
-                        {qrLabels[order.order_number].length}{' '}
-                        product labels available. Attach each label to
-                        its matching product.
-                      </p>
-                    </div>
-
-                    <div
-                      className="no-print"
-                      style={{
-                        display: 'flex',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="primary-button"
-                        disabled={
-                          busyOrder === order.order_number
-                        }
-                        onClick={() =>
-                          downloadQrLabels(order)
-                        }
+                    {(order.items || []).map((item, index) => (
+                      <div
+                        className="supplier-order-product"
+                        key={`${item.sku}-${index}`}
                       >
-                        {busyOrder === order.order_number
-                          ? 'Creating PDF...'
-                          : 'Download QR Labels (PDF)'}
-                      </button>
+                        <ProductPhoto
+                          image={item.product_image}
+                          name={item.product_name}
+                        />
 
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={printLabels}
-                      >
-                        Print QR Labels
-                      </button>
-                    </div>
+                        <div className="supplier-order-product-info">
+                          <h4>
+                            {item.product_name || 'Product'}
+                          </h4>
+
+                          <p className="supplier-order-product-sku">
+                            SKU: {item.sku || 'N/A'}
+                          </p>
+
+                          {item.category_name && (
+                            <p>
+                              Category: {item.category_name}
+                            </p>
+                          )}
+
+                          {item.color_name && (
+                            <p>
+                              Color: {item.color_name}
+                            </p>
+                          )}
+
+                          {item.variant_sku && (
+                            <p>
+                              Variant SKU: {item.variant_sku}
+                            </p>
+                          )}
+
+                          {(order.status === 'processing' ||
+                            order.status === 'shipped' ||
+                            order.status === 'delivered') && (
+                            <p className="supplier-delivery-progress">
+                              Delivered: {item.delivered_quantity ?? 0} /{' '}
+                              {item.shipped_quantity ??
+                                item.quantity ??
+                                0}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="supplier-order-product-quantity">
+                          <span>Quantity</span>
+                          <strong>{item.quantity}</strong>
+                        </div>
+
+                        <div className="supplier-order-product-price">
+                          <span>Unit price</span>
+                          <strong>
+                            {formatPrice(
+                              item.unit_price,
+                              order.currency
+                            )}
+                          </strong>
+                        </div>
+
+                        <div className="supplier-order-product-subtotal">
+                          <span>Subtotal</span>
+                          <strong>
+                            {formatPrice(
+                              item.line_total,
+                              order.currency
+                            )}
+                          </strong>
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
-                  <div className="supplier-qr-label-grid">
-                    {qrLabels[order.order_number].map(
-                      (label) => {
-                        const normalize = (value) =>
-                          String(value || '').trim().toLowerCase()
-
-                        const labelSku = normalize(label.sku)
-                        const labelName = normalize(label.product_name)
-                        const labelColor = normalize(label.color)
-
-                        const matchingItem = [...(order.items || [])]
-                          .filter((item) => {
-                            const skuMatch =
-                              labelSku &&
-                              [item.sku, item.variant_sku].some(
-                                (sku) => normalize(sku) === labelSku
-                              )
-
-                            const nameMatch =
-                              labelName &&
-                              normalize(item.product_name) === labelName
-
-                            return skuMatch || nameMatch
-                          })
-                          .sort((a, b) => {
-                            const score = (item) => {
-                              let value = 0
-
-                              if (
-                                labelSku &&
-                                [item.sku, item.variant_sku].some(
-                                  (sku) => normalize(sku) === labelSku
-                                )
-                              ) value += 4
-
-                              if (
-                                labelName &&
-                                normalize(item.product_name) === labelName
-                              ) value += 2
-
-                              if (
-                                labelColor &&
-                                normalize(item.color_name) === labelColor
-                              ) value += 3
-
-                              return value
-                            }
-
-                            return score(b) - score(a)
-                          })[0]
-
-                        return (
-                          <article
-                            className="supplier-qr-label"
-                            data-order-number={order.order_number}
-                            key={`${order.order_number}-${label.token}`}
-                          >
-                            <div className="supplier-qr-brand">
-  <strong>SUPPLIER DELIVERY RECEIPT</strong>
-  <span>PRODUCT IDENTIFICATION LABEL</span>
-</div>
-
-<strong className="supplier-qr-buyer">
-  {order.buyer_company_name || 'Buyer'}
-</strong>
-
-                            {matchingItem?.product_image && (
-                              <img
-                                className="supplier-qr-product-photo"
-                                src={matchingItem.product_image}
-                                alt={label.product_name || 'Ordered product'}
-                              />
-                            )}
-                            <span>
-                              Product: {label.product_name}
-                            </span>
-
-                            <span>
-                              SKU: {label.sku || 'N/A'}
-                            </span>
-
-                            {label.color && (
-                              <span>
-                                Color: {label.color}
-                              </span>
-                            )}
-
-                            <span>
-                              Quantity: {label.quantity || label.shipped_quantity || label.ordered_quantity || 1}
-                            </span>
-
-                            <small>
-                              Order: {order.order_number}
-                            </small>
-
-                            <QRCode
-                              value={label.token}
-                              size={220}
-                            />
-                          </article>
-                        )
-                      }
+                  <div className="supplier-order-footer">
+                    {order.payment_status === 'refund_required' && (
+                      <span
+                        className="form-message error"
+                        role="alert"
+                      >
+                        Chapa reports a successful payment for a
+                        cancelled order. Refund action is required.
+                      </span>
                     )}
+
+                    {fulfillmentAction(order)}
                   </div>
-                </div>
-              )}
+
+                  {qrWarnings[order.order_number] && (
+                    <p className="form-message error" role="alert">
+                      {qrWarnings[order.order_number]}
+                    </p>
+                  )}
+
+                  {qrLabels[order.order_number]?.length > 0 && (
+                    <div className="supplier-qr-section">
+                      <div className="supplier-qr-heading">
+                        <div>
+                          <h4>Product QR labels</h4>
+                          <p>
+                            {qrLabels[order.order_number].length}{' '}
+                            product labels available. Attach each label to
+                            its matching product.
+                          </p>
+                        </div>
+
+                        <div
+                          className="no-print"
+                          style={{
+                            display: 'flex',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="primary-button"
+                            disabled={
+                              busyOrder === order.order_number
+                            }
+                            onClick={() => printLabels(order)}
+                          >
+                            Print / Save QR Labels
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="supplier-qr-label-grid">
+                        {qrLabels[order.order_number].map(
+                          (label) => {
+                            const normalize = (value) =>
+                              String(value || '').trim().toLowerCase()
+
+                            const labelSku = normalize(label.sku)
+                            const labelName = normalize(label.product_name)
+                            const labelColor = normalize(label.color)
+
+                            const matchingItem = [...(order.items || [])]
+                              .filter((item) => {
+                                const skuMatch =
+                                  labelSku &&
+                                  [item.sku, item.variant_sku].some(
+                                    (sku) => normalize(sku) === labelSku
+                                  )
+
+                                const nameMatch =
+                                  labelName &&
+                                  normalize(item.product_name) === labelName
+
+                                return skuMatch || nameMatch
+                              })
+                              .sort((a, b) => {
+                                const score = (item) => {
+                                  let value = 0
+
+                                  if (
+                                    labelSku &&
+                                    [item.sku, item.variant_sku].some(
+                                      (sku) => normalize(sku) === labelSku
+                                    )
+                                  ) value += 4
+
+                                  if (
+                                    labelName &&
+                                    normalize(item.product_name) === labelName
+                                  ) value += 2
+
+                                  if (
+                                    labelColor &&
+                                    normalize(item.color_name) === labelColor
+                                  ) value += 3
+
+                                  return value
+                                }
+
+                                return score(b) - score(a)
+                              })[0]
+
+                            return (
+                              <article
+                                className="supplier-qr-label"
+                                data-order-number={order.order_number}
+                                key={`${order.order_number}-${label.token}`}
+                              >
+                                <div className="supplier-qr-brand">
+                                  <strong>SUPPLIER DELIVERY RECEIPT</strong>
+                                  <span>PRODUCT IDENTIFICATION LABEL</span>
+                                </div>
+
+                                <strong className="supplier-qr-buyer">
+                                  {order.buyer_company_name || 'Buyer'}
+                                </strong>
+
+                                {matchingItem?.product_image && (
+                                  <img
+                                    className="supplier-qr-product-photo"
+                                    src={matchingItem.product_image}
+                                    alt={label.product_name || 'Ordered product'}
+                                  />
+                                )}
+                                <span>
+                                  Product: {label.product_name}
+                                </span>
+
+                                <span>
+                                  SKU: {label.sku || 'N/A'}
+                                </span>
+
+                                {label.color && (
+                                  <span>
+                                    Color: {label.color}
+                                  </span>
+                                )}
+
+                                <span>
+                                  Quantity: {label.quantity || label.shipped_quantity || label.ordered_quantity || 1}
+                                </span>
+
+                                <small>
+                                  Order: {order.order_number}
+                                </small>
+
+                                <div data-qr-token={label.token}>
+                                  <QRCode
+                                    value={label.token}
+                                    size={220}
+                                  />
+                                </div>
+                              </article>
+                            )
+                          }
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </article>
