@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import QRCode from 'react-qr-code'
 import html2canvas from 'html2canvas'
 import { jsPDF } from 'jspdf'
@@ -413,10 +413,16 @@ export default function SupplierOrdersPage({
     setBusyOrder(order.order_number)
 
     try {
+      // Larger page so the full label (photo + text + QR) fits
+      // without being cropped or shrunk into unreadable size.
+      const pageWidth = 100
+      const pageHeight = 150
+      const margin = 4
+
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
-        format: [70, 100],
+        format: [pageWidth, pageHeight],
       })
 
       await document.fonts.ready
@@ -424,17 +430,25 @@ export default function SupplierOrdersPage({
       for (let index = 0; index < matchingLabels.length; index += 1) {
         const element = matchingLabels[index]
 
+        // Wait for every <img> inside the label to finish loading.
         const images = Array.from(element.querySelectorAll('img'))
 
         await Promise.all(
           images.map((img) => {
-            if (img.complete) return Promise.resolve()
+            if (img.complete && img.naturalWidth > 0) {
+              return Promise.resolve()
+            }
 
             return new Promise((resolve) => {
               img.addEventListener('load', resolve, { once: true })
               img.addEventListener('error', resolve, { once: true })
             })
           })
+        )
+
+        // Give the browser a frame so layout/SVG (QR) paints fully.
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
         )
 
         const canvas = await html2canvas(element, {
@@ -446,6 +460,9 @@ export default function SupplierOrdersPage({
           imageTimeout: 15000,
           scrollX: 0,
           scrollY: 0,
+          // Capture the element's full scroll size, not clipped viewport.
+          windowWidth: element.scrollWidth,
+          windowHeight: element.scrollHeight,
         })
 
         if (!canvas.width || !canvas.height) {
@@ -453,23 +470,21 @@ export default function SupplierOrdersPage({
         }
 
         if (index > 0) {
-          pdf.addPage([70, 100], 'portrait')
+          pdf.addPage([pageWidth, pageHeight], 'portrait')
         }
-
-        const pageWidth = 70
-        const pageHeight = 100
-        const margin = 2
 
         const availableWidth = pageWidth - margin * 2
         const availableHeight = pageHeight - margin * 2
 
-        const scale = Math.min(
-          availableWidth / canvas.width,
-          availableHeight / canvas.height
-        )
+        // Fit by aspect ratio using the canvas's own dimensions.
+        const aspect = canvas.width / canvas.height
+        let imageWidth = availableWidth
+        let imageHeight = imageWidth / aspect
 
-        const imageWidth = canvas.width * scale
-        const imageHeight = canvas.height * scale
+        if (imageHeight > availableHeight) {
+          imageHeight = availableHeight
+          imageWidth = imageHeight * aspect
+        }
 
         const x = (pageWidth - imageWidth) / 2
         const y = (pageHeight - imageHeight) / 2
