@@ -3535,3 +3535,115 @@ table {
     margin: 0;
   }
 }
+
+/* Compact purchase orders and expandable order details */
+.nav-notification-count {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.supplier-order-list {
+  gap: 10px;
+}
+
+.supplier-order-card {
+  padding: 13px;
+  border-radius: 12px;
+}
+
+.supplier-order-card > header {
+  align-items: flex-start;
+  padding-bottom: 10px;
+  gap: 10px;
+}
+
+.supplier-order-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+}
+
+.supplier-order-summary-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.supplier-order-summary-info strong {
+  color: #172541;
+  font-size: 14px;
+}
+
+.supplier-order-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.supplier-order-toggle:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.supplier-order-toggle span {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.supplier-order-details {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid #e6eaf1;
+}
+
+.supplier-order-details .supplier-order-items {
+  padding: 12px 0;
+}
+
+.supplier-order-details .supplier-order-footer {
+  padding-top: 10px;
+}
+
+@media (max-width: 640px) {
+  .supplier-order-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .supplier-order-toggle {
+    width: 100%;
+  }
+
+  .supplier-order-summary-info {
+    justify-content: space-between;
+    width: 100%;
+  }
+}

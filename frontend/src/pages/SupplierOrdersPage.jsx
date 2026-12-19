@@ -57,6 +57,14 @@ export default function SupplierOrdersPage({
   const [refreshKey, setRefreshKey] = useState(0)
   const [qrLabels, setQrLabels] = useState({})
   const [qrWarnings, setQrWarnings] = useState({})
+  const [expandedOrders, setExpandedOrders] = useState({})
+
+  function toggleOrderDetails(orderNumber) {
+    setExpandedOrders((current) => ({
+      ...current,
+      [orderNumber]: !current[orderNumber],
+    }))
+  }
 
   // Load orders and restore existing QR labels.
   // Restoring labels must never ship an order or deduct inventory.
@@ -544,6 +552,38 @@ export default function SupplierOrdersPage({
                 </div>
               </header>
 
+              <div className="supplier-order-summary">
+                <div className="supplier-order-summary-info">
+                  <span>
+                    {(order.items || []).length} product
+                    {(order.items || []).length === 1 ? '' : 's'}
+                  </span>
+                  <strong>
+                    Total: {formatPrice(order.total, order.currency)}
+                  </strong>
+                </div>
+
+                <button
+                  type="button"
+                  className="supplier-order-toggle"
+                  aria-expanded={Boolean(expandedOrders[order.order_number])}
+                  aria-controls={`order-details-${order.order_number}`}
+                  onClick={() => toggleOrderDetails(order.order_number)}
+                >
+                  {expandedOrders[order.order_number]
+                    ? 'Hide Details'
+                    : 'View Details'}
+                  <span aria-hidden="true">
+                    {expandedOrders[order.order_number] ? '−' : '+'}
+                  </span>
+                </button>
+              </div>
+
+              {expandedOrders[order.order_number] && (
+                <div
+                  className="supplier-order-details"
+                  id={`order-details-${order.order_number}`}
+                >
               <div className="supplier-order-items">
                 <h4 className="supplier-order-items-heading">
                   Ordered products ({(order.items || []).length})
@@ -627,13 +667,6 @@ export default function SupplierOrdersPage({
               </div>
 
               <div className="supplier-order-footer">
-                <strong>
-                  Total: {formatPrice(
-                    order.total,
-                    order.currency
-                  )}
-                </strong>
-
                 {order.payment_status === 'refund_required' && (
                   <span
                     className="form-message error"
@@ -804,6 +837,8 @@ export default function SupplierOrdersPage({
                       }
                     )}
                   </div>
+                </div>
+              )}
                 </div>
               )}
             </article>

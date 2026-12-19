@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './context/useAuth.js'
 import DashboardPage from './pages/DashboardPage.jsx'
@@ -27,7 +27,7 @@ import SupplierProfilePage from './pages/SupplierProfilePage.jsx'
 import SupplierOrdersPage from './pages/SupplierOrdersPage.jsx'
 import SupplierInvitationAcceptPage from './pages/SupplierInvitationAcceptPage.jsx'
 import UserManagementPage from './pages/UserManagementPage.jsx'
-import { getApiErrorMessage } from './services/api.js'
+import { getAdminNotifications, getApiErrorMessage } from './services/api.js'
 import './App.css'
 
 const supplierRoles = ['main_supplier_admin', 'supplier_admin', 'supplier_staff']
@@ -43,7 +43,6 @@ const navigationItems = [
   { to: '/rfq-management', label: 'RFQ Management' },
   { to: '/quotation-management', label: 'Quotation Management' },
   { to: '/purchase-orders', label: 'Purchase Orders' },
-  { to: '/order-processing', label: 'Order Processing' },
   { to: '/dispatch-management', label: 'Dispatch Management' },
   { to: '/delivery-tracking', label: 'Delivery Tracking' },
   { to: '/receiving-confirmations', label: 'Receiving Confirmations' },
@@ -65,7 +64,6 @@ const notReadyItems = navigationItems.filter(({ to }) => (
     '/inventory',
     '/users',
     '/purchase-orders',
-    '/order-processing',
     '/delivery-tracking',
     '/notifications',
     '/reports-analytics',
@@ -76,7 +74,6 @@ const moduleDescriptions = {
   '/rfq-management': 'Review buyer requests for quotation and track supplier response status.',
   '/quotation-management': 'Prepare quotations from buyer RFQs and manage their validity and responses.',
   '/purchase-orders': 'Review official purchase orders submitted by connected business buyers.',
-  '/order-processing': 'Track confirmed orders through preparation and fulfillment.',
   '/dispatch-management': 'Record shipment quantities, carriers, and dispatch references.',
   '/delivery-tracking': 'Follow dispatch and delivery status shared with business buyers.',
   '/receiving-confirmations': 'Review buyer-submitted accepted, damaged, and rejected quantities.',
@@ -149,6 +146,35 @@ function AppShell() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [logoutError, setLogoutError] = useState('')
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
+
+  useEffect(() => {
+    if (!supplierAdminRoles.includes(user.role)) {
+      setUnreadNotificationCount(0)
+      return undefined
+    }
+
+    let active = true
+
+    const loadUnreadCount = async () => {
+      try {
+        const data = await getAdminNotifications()
+        if (active) {
+          setUnreadNotificationCount(Number(data?.unread_count) || 0)
+        }
+      } catch {
+        // Keep navigation available if notifications cannot be loaded.
+      }
+    }
+
+    loadUnreadCount()
+    const interval = window.setInterval(loadUnreadCount, 30000)
+
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [user.role])
   const pageTitle = navigationItems.find((item) => item.to === pathname)?.label || 'Dashboard'
 
   async function handleLogout() {
@@ -201,6 +227,14 @@ function AppShell() {
               >
                 <NavigationIcon dashboard={end} />
                 {label}
+                {to === '/notifications' && unreadNotificationCount > 0 && (
+                  <span
+                    className="nav-notification-count"
+                    aria-label={`${unreadNotificationCount} unread notifications`}
+                  >
+                    {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                  </span>
+                )}
               </NavLink>
             ))}
         </nav>
@@ -280,7 +314,7 @@ export default function App() {
         <Route path="categories" element={<CategoriesPage />} />
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="purchase-orders" element={<SupplierOrdersPage />} />
-        <Route path="order-processing" element={<SupplierOrdersPage title="Order processing" />} />
+        <Route path="order-processing" element={<Navigate to="/purchase-orders" replace />} />
         <Route path="delivery-tracking" element={<SupplierOrdersPage title="Delivery tracking" />} />
         <Route
           path="notifications"

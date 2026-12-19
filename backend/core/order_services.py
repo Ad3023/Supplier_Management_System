@@ -21,6 +21,44 @@ from .models import (
 )
 
 
+def notify_supplier_admins_of_purchase_order(order):
+    from django.contrib.auth import get_user_model
+
+    from .models import AdminNotification
+    from .roles import MAIN_SUPPLIER_ADMIN_ROLE, SUPPLIER_ADMIN_ROLE
+
+    User = get_user_model()
+    recipients = User.objects.filter(
+        Q(is_superuser=True)
+        | Q(groups__name__in=[
+            MAIN_SUPPLIER_ADMIN_ROLE,
+            SUPPLIER_ADMIN_ROLE,
+        ]),
+        is_active=True,
+    ).distinct()
+
+    AdminNotification.objects.bulk_create([
+        AdminNotification(
+            recipient=recipient,
+            buyer=order.buyer,
+            title="New purchase order",
+            message=(
+                f"{order.buyer_company_name} placed "
+                f"order {order.order_number}."
+            ),
+            link="/purchase-orders",
+        )
+        for recipient in recipients
+    ])
+
+
+def schedule_purchase_order_notification(order):
+    transaction.on_commit(
+        lambda: notify_supplier_admins_of_purchase_order(order),
+        robust=True,
+    )
+
+
 def public_orderable_products():
     return Q(
         product__status=Product.Status.ACTIVE,
@@ -248,6 +286,7 @@ def place_order_from_cart(buyer):
         inventory.reserved_stock += quantity
         inventory.save(update_fields=["reserved_stock", "updated_at"])
     BuyerCartItem.objects.filter(pk__in=[item.pk for item in cart_items]).delete()
+    schedule_purchase_order_notification(order)
     return order
 
 
@@ -472,6 +511,7 @@ def place_order_from_api(buyer, buyer_reference, items):
         inventory.reserved_stock += quantity
         inventory.save(update_fields=["reserved_stock", "updated_at"])
 
+    schedule_purchase_order_notification(order)
     return order, True
 
 
