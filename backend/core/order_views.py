@@ -1,4 +1,4 @@
-
+﻿
 import hashlib
 import secrets
 
@@ -21,6 +21,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .catalog_views import CatalogPagination
+from .buyer_api_views import BuyerAPIBaseView
 from .models import (
     BuyerWebhookEvent,
     WholesaleOrder,
@@ -994,10 +995,185 @@ class BuyerDeliveryQRConfirmView(APIView):
             "order_status": order.status,
             "order_delivered": all_items_delivered,
         })
-# ============================================================
-# BUYER ORDER LIST AND CREATE
-# ============================================================
 
+class BuyerAPIDeliveryQRPreviewView(BuyerAPIBaseView, APIView):
+    """
+    API-key version of BuyerDeliveryQRPreviewView.
+    Same validation logic; identifies the buyer via X-Buyer-API-Key.
+    """
+    throttle_scope = "buyer_api_orders"
+
+    def get(self, request, token):
+        token_hash = hash_delivery_token(token)
+        delivery_token = (
+            WholesaleOrderDeliveryToken.objects
+            .select_related("item__order")
+            .filter(
+                token_hash=token_hash,
+                used_at__isnull=True,
+                revoked_at__isnull=True,
+            )
+            .first()
+        )
+        if delivery_token is None:
+            return Response(
+                {"detail": "This QR code is invalid, expired, or already confirmed."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        item = delivery_token.item
+        order = item.order
+
+        # Buyer can only preview tokens belonging to their own order
+        if order.buyer_id != request.auth.pk:
+            return Response(
+                {"detail": "This QR code is not for your order."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if order.payment_status != WholesaleOrder.PaymentStatus.PAID:
+            return Response(
+                {"detail": "This order has not been paid."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if order.status != WholesaleOrder.Status.SHIPPED:
+            return Response(
+                {"detail": "This order must be shipped before delivery confirmation."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        expected_quantity = item.shipped_quantity
+        if not 1 <= delivery_token.unit_number <= expected_quantity:
+            return Response(
+                {"detail": "This QR code does not match a valid shipped unit."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response({
+            "valid": True,
+            "order_number": str(order.order_number),
+            "company_name": order.buyer_company_name,
+            "product_name": item.product_name,
+            "sku": item.sku,
+            "color": item.color_name,
+            "unit_number": delivery_token.unit_number,
+            "ordered_quantity": item.quantity,
+            "shipped_quantity": item.shipped_quantity,
+            "delivered_quantity": item.delivered_quantity,
+            "expected_quantity": expected_quantity,
+            "order_status": order.status,
+        })
+
+
+class BuyerAPIDeliveryQRConfirmView(BuyerAPIBaseView, APIView):
+    """
+    API-key version of BuyerDeliveryQRConfirmView.
+    Same transaction + locks; buyer is request.auth.
+    """
+    throttle_scope = "buyer_api_orders"
+
+    @transaction.atomic
+    def post(self, request, token):
+        token_hash = hash_delivery_token(token)
+
+        token_reference = (
+            WholesaleOrderDeliveryToken.objects
+            .filter(token_hash=token_hash)
+            .values("item_id", "item__order_id")
+            .first()
+        )
+        if token_reference is None:
+            raise ValidationError({"detail": "This QR code is invalid."})
+
+        order = (
+            WholesaleOrder.objects
+            .select_for_update()
+            .get(pk=token_reference["item__order_id"])
+        )
+
+        item = (
+            WholesaleOrderItem.objects
+            .select_for_update()
+            .get(pk=token_reference["item_id"], order_id=order.pk)
+        )
+
+        delivery_token = (
+            WholesaleOrderDeliveryToken.objects
+            .select_for_update()
+            .filter(token_hash=token_hash, item_id=item.pk)
+            .first()
+        )
+        if delivery_token is None:
+            raise ValidationError({"detail": "This QR code is invalid."})
+            buyer = request.auth
+        if order.buyer_id != buyer.pk:
+            return Response(
+                {"detail": "You are not authorized to confirm delivery for this order."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if delivery_token.used_at is not None:
+            raise ValidationError({"detail": "This QR code has already been confirmed."})
+        if delivery_token.revoked_at is not None:
+            raise ValidationError({"detail": "This QR code has expired."})
+
+        if order.payment_status != WholesaleOrder.PaymentStatus.PAID:
+            raise ValidationError({"payment": "This order has not been paid."})
+        if order.status != WholesaleOrder.Status.SHIPPED:
+            raise ValidationError({
+                "status": "Delivery can only be confirmed after the supplier has shipped the order."
+            })
+
+        expected_quantity = item.shipped_quantity
+        if not 1 <= delivery_token.unit_number <= expected_quantity:
+            raise ValidationError({"detail": "This QR code does not match a valid shipped unit."})
+        if item.delivered_quantity >= expected_quantity:
+            raise ValidationError({"detail": "All units of this product have already been confirmed."})
+
+        now = timezone.now()
+
+        delivery_token.used_at = now
+        delivery_token.confirmed_by = buyer.user
+        delivery_token.save(update_fields=["used_at", "confirmed_by"])
+
+        item.delivered_quantity += 1
+        item.save(update_fields=["delivered_quantity"])
+
+        remaining_items = WholesaleOrderItem.objects.filter(
+            order=order,
+            delivered_quantity__lt=F("shipped_quantity"),
+        )
+        all_items_delivered = not remaining_items.exists()
+
+        if all_items_delivered:
+            record_order_status_change(
+                order,
+                WholesaleOrder.Status.DELIVERED,
+                changed_by=buyer.user if buyer.user else None,
+            )
+            order.status = WholesaleOrder.Status.DELIVERED
+            order.save(update_fields=["status", "updated_at"])
+
+            queue_buyer_order_event(
+                order,
+                BuyerWebhookEvent.EventType.DELIVERED,
+                occurred_at=now,
+            )
+
+        return Response({
+            "detail": "Delivery confirmed successfully.",
+            "order_number": str(order.order_number),
+            "product_name": item.product_name,
+            "sku": item.sku,
+            "unit_number": delivery_token.unit_number,
+            "delivered_quantity": item.delivered_quantity,
+            "ordered_quantity": item.quantity,
+            "shipped_quantity": item.shipped_quantity,
+            "expected_quantity": expected_quantity,
+            "order_status": order.status,
+            "order_delivered": all_items_delivered,
+        })
 class BuyerOrderListCreateView(generics.ListAPIView):
     serializer_class = BuyerWholesaleOrderSerializer
     permission_classes = [IsBusinessBuyer]

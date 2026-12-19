@@ -85,6 +85,8 @@ from .order_views import (
     SupplierOrderDeliveryQRView,
     BuyerDeliveryQRPreviewView,
     BuyerDeliveryQRConfirmView,
+    BuyerAPIDeliveryQRPreviewView,
+    BuyerAPIDeliveryQRConfirmView,
 )
 from .payment_views import (
     BuyerOrderPaymentInitializeView,
@@ -398,6 +400,18 @@ urlpatterns = [
         ChapaWebhookView.as_view(),
         name="chapa-webhook",
     ),
+
+path(
+    "buyer-api/v1/delivery/<str:token>/",
+    BuyerAPIDeliveryQRPreviewView.as_view(),
+    name="buyer-api-delivery-qr-preview",
+),
+path(
+    "buyer-api/v1/delivery/<str:token>/confirm/",
+    BuyerAPIDeliveryQRConfirmView.as_view(),
+    name="buyer-api-delivery-qr-confirm",
+),
 ]
+
 
 
